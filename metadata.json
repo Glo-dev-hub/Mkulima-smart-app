@@ -1,0 +1,6 @@
+{
+  "name": "Mkulima Smart",
+  "description": "Agricultural technology platform connecting small-scale farmers in Kenya with verified market price intelligence, agricultural produce buyers, practical knowledge resources, and qualified agricultural experts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

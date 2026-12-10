@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --ms-forest: #0e3a26;
+  --ms-agri: #1a6b3c;
+  --ms-agri-hover: #145530;
+  --ms-lime: #84cc16;
+  --ms-lime-dark: #4d7c0f;
+  --ms-charcoal: #17201b;
+  --ms-canvas: #f7f9f7;
+  --ms-surface: #ffffff;
+  --ms-border: #dce4de;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    color: var(--ms-charcoal);
+    background-color: var(--ms-canvas);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, .font-display {
+    font-family: "Oswald", "Plus Jakarta Sans", sans-serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-scrim {
+  background: linear-gradient(
+    90deg,
+    rgba(10, 40, 26, 0.92) 0%,
+    rgba(14, 58, 38, 0.78) 45%,
+    rgba(14, 58, 38, 0.34) 100%
+  ),
+  linear-gradient(
+    180deg,
+    rgba(10, 40, 26, 0.25) 0%,
+    rgba(10, 40, 26, 0.85) 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

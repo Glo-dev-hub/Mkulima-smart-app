@@ -1,0 +1,755 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health check document for startup connectivity verification
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'glorybosire34@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVerifiedExpert() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/expertProfiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/expertProfiles/$(request.auth.uid)).data.verified == true;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= maxItems &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= maxItemLen));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'county', 'status', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'role', 'county', 'subCounty', 'photoUrl', 'status', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidString(data.email, 5, 160) &&
+        isValidString(data.phone, 7, 24) &&
+        data.role in ['farmer', 'buyer', 'expert', 'admin'] &&
+        isValidString(data.county, 2, 80) &&
+        isValidOptionalString(data, 'subCounty', 80) &&
+        isValidOptionalString(data, 'photoUrl', 600) &&
+        data.status in ['active', 'suspended'] &&
+        data.profileCompleted is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.email, 5, 160) &&
+        isValidString(data.grantedBy, 1, 128) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidFarmerProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'phone', 'county', 'subCounty', 'farmingCategory', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'phone', 'county', 'subCounty', 'farmingCategory', 'farmSizeAcres', 'photoUrl', 'bio', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidString(data.phone, 7, 24) &&
+        isValidString(data.county, 2, 80) &&
+        isValidString(data.subCounty, 2, 80) &&
+        isValidString(data.farmingCategory, 2, 80) &&
+        (!('farmSizeAcres' in data) || (data.farmSizeAcres is number && data.farmSizeAcres >= 0 && data.farmSizeAcres <= 100000)) &&
+        isValidOptionalString(data, 'photoUrl', 600) &&
+        isValidOptionalString(data, 'bio', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuyerProfile(data) {
+      return data.keys().hasAll(['uid', 'businessName', 'phone', 'county', 'operatingLocation', 'producePurchased', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'businessName', 'phone', 'county', 'operatingLocation', 'producePurchased', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.businessName, 2, 140) &&
+        isValidString(data.phone, 7, 24) &&
+        isValidString(data.county, 2, 80) &&
+        isValidString(data.operatingLocation, 2, 120) &&
+        isValidString(data.producePurchased, 2, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpertProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'specialty', 'qualifications', 'county', 'verified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'specialty', 'qualifications', 'county', 'yearsExperience', 'verified', 'bio', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidString(data.specialty, 2, 120) &&
+        isValidString(data.qualifications, 2, 240) &&
+        isValidString(data.county, 2, 80) &&
+        (!('yearsExperience' in data) || (data.yearsExperience is number && data.yearsExperience >= 0 && data.yearsExperience <= 80)) &&
+        data.verified is bool &&
+        isValidOptionalString(data, 'bio', 600) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'type', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'type', 'description', 'createdAt']) &&
+        isValidString(data.name, 2, 80) &&
+        isValidString(data.slug, 2, 80) &&
+        data.type in ['produce', 'knowledge'] &&
+        isValidOptionalString(data, 'description', 300) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['sellerId', 'sellerName', 'name', 'category', 'quantity', 'unit', 'priceKsh', 'county', 'location', 'description', 'status', 'imageUrls', 'reportedCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['sellerId', 'sellerName', 'name', 'category', 'quantity', 'unit', 'priceKsh', 'county', 'location', 'description', 'status', 'imageUrls', 'reportedCount', 'featuredOnHome', 'createdAt', 'updatedAt']) &&
+        isValidId(data.sellerId) &&
+        isValidString(data.sellerName, 2, 120) &&
+        isValidString(data.name, 2, 120) &&
+        isValidString(data.category, 2, 80) &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000 &&
+        isValidString(data.unit, 1, 40) &&
+        data.priceKsh is number && data.priceKsh > 0 && data.priceKsh <= 100000000 &&
+        isValidString(data.county, 2, 80) &&
+        isValidString(data.location, 2, 120) &&
+        isValidString(data.description, 10, 1500) &&
+        data.status in ['available', 'reserved', 'sold', 'removed'] &&
+        isValidStringList(data.imageUrls, 5, 600) &&
+        data.reportedCount is number && data.reportedCount >= 0 && data.reportedCount <= 10000 &&
+        (!('featuredOnHome' in data) || data.featuredOnHome is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll(['productId', 'productName', 'sellerId', 'sellerName', 'buyerId', 'buyerName', 'buyerContact', 'requestedQuantity', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['productId', 'productName', 'sellerId', 'sellerName', 'buyerId', 'buyerName', 'buyerContact', 'requestedQuantity', 'message', 'status', 'sellerReply', 'createdAt', 'updatedAt']) &&
+        isValidId(data.productId) &&
+        isValidString(data.productName, 2, 120) &&
+        isValidId(data.sellerId) &&
+        isValidString(data.sellerName, 2, 120) &&
+        isValidId(data.buyerId) &&
+        isValidString(data.buyerName, 2, 120) &&
+        isValidString(data.buyerContact, 5, 120) &&
+        isValidString(data.requestedQuantity, 1, 60) &&
+        isValidString(data.message, 5, 1000) &&
+        data.status in ['pending', 'responded', 'closed'] &&
+        isValidOptionalString(data, 'sellerReply', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMarketPrice(data) {
+      return data.keys().hasAll(['commodity', 'category', 'county', 'marketLocation', 'priceKsh', 'unit', 'recordedDate', 'source', 'verified', 'isDemo', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['commodity', 'category', 'county', 'marketLocation', 'priceKsh', 'previousPriceKsh', 'unit', 'recordedDate', 'source', 'verified', 'isDemo', 'featuredOnHome', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidString(data.commodity, 2, 100) &&
+        data.category in ['Cereals', 'Legumes', 'Vegetables', 'Fruits', 'Dairy products', 'Livestock and livestock products'] &&
+        isValidString(data.county, 2, 80) &&
+        isValidString(data.marketLocation, 2, 120) &&
+        data.priceKsh is number && data.priceKsh > 0 && data.priceKsh <= 10000000 &&
+        (!('previousPriceKsh' in data) || (data.previousPriceKsh is number && data.previousPriceKsh >= 0 && data.previousPriceKsh <= 10000000)) &&
+        isValidString(data.unit, 1, 40) &&
+        isValidString(data.recordedDate, 4, 40) &&
+        isValidString(data.source, 2, 160) &&
+        data.verified is bool &&
+        data.isDemo is bool &&
+        (!('featuredOnHome' in data) || data.featuredOnHome is bool) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll(['title', 'section', 'topic', 'summary', 'content', 'authorId', 'authorName', 'published', 'readTimeMinutes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'section', 'topic', 'summary', 'content', 'symptoms', 'prevention', 'control', 'imageUrl', 'featuredOnHome', 'authorId', 'authorName', 'published', 'readTimeMinutes', 'createdAt', 'updatedAt']) &&
+        isValidString(data.title, 5, 180) &&
+        data.section in ['Crop Production', 'Livestock Management', 'Pests and Diseases', 'Soil and Farm Management'] &&
+        isValidString(data.topic, 2, 80) &&
+        isValidString(data.summary, 10, 400) &&
+        isValidString(data.content, 30, 12000) &&
+        isValidOptionalString(data, 'symptoms', 1500) &&
+        isValidOptionalString(data, 'prevention', 1500) &&
+        isValidOptionalString(data, 'control', 1500) &&
+        isValidOptionalString(data, 'imageUrl', 600) &&
+        (!('featuredOnHome' in data) || data.featuredOnHome is bool) &&
+        isValidId(data.authorId) &&
+        isValidString(data.authorName, 2, 120) &&
+        data.published is bool &&
+        data.readTimeMinutes is number && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConsultation(data) {
+      return data.keys().hasAll(['farmerId', 'farmerName', 'county', 'topic', 'title', 'description', 'imageUrls', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmerId', 'farmerName', 'county', 'topic', 'title', 'description', 'imageUrls', 'status', 'assignedExpertId', 'assignedExpertName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.farmerId) &&
+        isValidString(data.farmerName, 2, 120) &&
+        isValidString(data.county, 2, 80) &&
+        isValidString(data.topic, 2, 100) &&
+        isValidString(data.title, 5, 180) &&
+        isValidString(data.description, 10, 2500) &&
+        isValidStringList(data.imageUrls, 3, 600) &&
+        data.status in ['Pending', 'Assigned', 'In Progress', 'Answered', 'Closed'] &&
+        isValidOptionalString(data, 'assignedExpertId', 128) &&
+        isValidOptionalString(data, 'assignedExpertName', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConsultationResponse(data) {
+      return data.keys().hasAll(['consultationId', 'farmerId', 'authorId', 'authorName', 'authorRole', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['consultationId', 'farmerId', 'authorId', 'authorName', 'authorRole', 'message', 'createdAt']) &&
+        isValidId(data.consultationId) &&
+        isValidId(data.farmerId) &&
+        isValidId(data.authorId) &&
+        isValidString(data.authorName, 2, 120) &&
+        data.authorRole in ['farmer', 'expert', 'admin'] &&
+        isValidString(data.message, 2, 2500) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'type', 'title', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'type', 'title', 'message', 'link', 'read', 'createdAt']) &&
+        isValidId(data.userId) &&
+        data.type in ['enquiry', 'consultation', 'listing', 'announcement'] &&
+        isValidString(data.title, 2, 140) &&
+        isValidString(data.message, 2, 400) &&
+        isValidOptionalString(data, 'link', 200) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'message', 'audience', 'authorId', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'message', 'audience', 'authorId', 'active', 'featuredOnHome', 'createdAt']) &&
+        isValidString(data.title, 3, 160) &&
+        isValidString(data.message, 5, 1200) &&
+        data.audience in ['all', 'farmers', 'buyers', 'experts'] &&
+        isValidId(data.authorId) &&
+        data.active is bool &&
+        (!('featuredOnHome' in data) || data.featuredOnHome is bool) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reportType', 'reason', 'reporterId', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['reportType', 'targetId', 'reason', 'reporterId', 'status', 'createdAt']) &&
+        data.reportType in ['listing_flag', 'admin_export'] &&
+        isValidOptionalString(data, 'targetId', 128) &&
+        isValidString(data.reason, 3, 500) &&
+        isValidId(data.reporterId) &&
+        data.status in ['open', 'reviewed', 'resolved'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['actorId', 'action', 'createdAt']) &&
+        data.keys().hasOnly(['actorId', 'action', 'targetCollection', 'targetId', 'details', 'createdAt']) &&
+        isValidId(data.actorId) &&
+        isValidString(data.action, 2, 120) &&
+        isValidOptionalString(data, 'targetCollection', 80) &&
+        isValidOptionalString(data, 'targetId', 128) &&
+        isValidOptionalString(data, 'details', 300) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll(['userId', 'articleId', 'articleTitle', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'articleId', 'articleTitle', 'section', 'createdAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.articleId) &&
+        isValidString(data.articleTitle, 2, 180) &&
+        isValidOptionalString(data, 'section', 80) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'heroEyebrow', 'heroHeadline', 'heroSubheadline', 'heroPrimaryCta', 'heroSecondaryCta',
+          'aboutTitle', 'aboutBody', 'announcementsSectionTitle', 'marketplaceSectionTitle',
+          'pricesSectionTitle', 'knowledgeSectionTitle', 'showAnnouncementsSection', 'showAboutSection',
+          'showFeaturesSection', 'showMarketplaceSection', 'showMarketPricesSection',
+          'showKnowledgeSection', 'showExpertsSection', 'showConsultationCta',
+          'maxMarketplaceItems', 'maxPriceItems', 'maxKnowledgeItems', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'heroEyebrow', 'heroHeadline', 'heroSubheadline', 'heroPrimaryCta', 'heroSecondaryCta',
+          'aboutTitle', 'aboutBody', 'announcementsSectionTitle', 'marketplaceSectionTitle',
+          'pricesSectionTitle', 'knowledgeSectionTitle', 'showAnnouncementsSection', 'showAboutSection',
+          'showFeaturesSection', 'showMarketplaceSection', 'showMarketPricesSection',
+          'showKnowledgeSection', 'showExpertsSection', 'showConsultationCta',
+          'maxMarketplaceItems', 'maxPriceItems', 'maxKnowledgeItems', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidString(data.heroEyebrow, 2, 120) &&
+        isValidString(data.heroHeadline, 5, 180) &&
+        isValidString(data.heroSubheadline, 5, 400) &&
+        isValidString(data.heroPrimaryCta, 2, 60) &&
+        isValidString(data.heroSecondaryCta, 2, 60) &&
+        isValidString(data.aboutTitle, 3, 160) &&
+        isValidString(data.aboutBody, 10, 1200) &&
+        isValidString(data.announcementsSectionTitle, 2, 120) &&
+        isValidString(data.marketplaceSectionTitle, 2, 120) &&
+        isValidString(data.pricesSectionTitle, 2, 120) &&
+        isValidString(data.knowledgeSectionTitle, 2, 120) &&
+        data.showAnnouncementsSection is bool &&
+        data.showAboutSection is bool &&
+        data.showFeaturesSection is bool &&
+        data.showMarketplaceSection is bool &&
+        data.showMarketPricesSection is bool &&
+        data.showKnowledgeSection is bool &&
+        data.showExpertsSection is bool &&
+        data.showConsultationCta is bool &&
+        data.maxMarketplaceItems is number && data.maxMarketplaceItems >= 1 && data.maxMarketplaceItems <= 12 &&
+        data.maxPriceItems is number && data.maxPriceItems >= 1 && data.maxPriceItems <= 12 &&
+        data.maxKnowledgeItems is number && data.maxKnowledgeItems >= 1 && data.maxKnowledgeItems <= 12 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        (incoming().role in ['farmer', 'buyer', 'expert'] || (isAdmin() && incoming().role == 'admin')) &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isValidUser(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'county', 'subCounty', 'photoUrl', 'profileCompleted', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 2. Trusted Admin Markers
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isAdmin() && isValidAdminMarker(incoming()) && incoming().uid == adminId;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // 3. Farmer Profiles (PII isolated to owner or admin)
+    match /farmerProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+        isValidFarmerProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isValidFarmerProfile(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'county', 'subCounty', 'farmingCategory', 'farmSizeAcres', 'photoUrl', 'bio', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 4. Buyer Profiles (PII isolated to owner or admin)
+    match /buyerProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+        isValidBuyerProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isValidBuyerProfile(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'phone', 'county', 'operatingLocation', 'producePurchased', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 5. Expert Profiles (Non-PII professional directory)
+    match /expertProfiles/{userId} {
+      allow get: if isValidId(userId) && (existing().verified == true || isOwner(userId) || isAdmin());
+      allow list: if existing().verified == true || isOwner(existing().uid) || isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+        isValidExpertProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().verified == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isValidExpertProfile(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().verified == existing().verified &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'specialty', 'qualifications', 'county', 'yearsExperience', 'bio', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 6. Categories
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // 7. Marketplace Products
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().status in ['available', 'reserved', 'sold'] || isOwner(existing().sellerId) || isAdmin());
+      allow list: if existing().status in ['available', 'reserved', 'sold'] || (isSignedIn() && existing().sellerId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(productId) && isVerified() &&
+        isValidProduct(incoming()) &&
+        incoming().sellerId == request.auth.uid &&
+        incoming().status == 'available' &&
+        incoming().reportedCount == 0 &&
+        (!('featuredOnHome' in incoming()) || isAdmin() || incoming().featuredOnHome == false) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isVerified() && isValidProduct(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(existing().sellerId) &&
+          existing().status != 'removed' &&
+          incoming().sellerId == existing().sellerId &&
+          incoming().reportedCount == existing().reportedCount &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().status in ['available', 'reserved', 'sold'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'unit', 'priceKsh', 'county', 'location', 'description', 'status', 'imageUrls', 'updatedAt'])
+        ) ||
+        (
+          existing().status != 'removed' &&
+          incoming().sellerId == existing().sellerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().reportedCount == existing().reportedCount + 1 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reportedCount', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(productId) && isVerified() && (isOwner(existing().sellerId) || isAdmin());
+    }
+
+    // 8. Enquiries (Private between buyer, seller, and admin)
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isSignedIn() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(enquiryId) && isVerified() &&
+        isValidEnquiry(incoming()) &&
+        incoming().buyerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(enquiryId) && isVerified() && isValidEnquiry(incoming()) && (
+        isAdmin() ||
+        (
+          existing().status != 'closed' &&
+          existing().sellerId == request.auth.uid &&
+          incoming().productId == existing().productId &&
+          incoming().buyerId == existing().buyerId &&
+          incoming().sellerId == existing().sellerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sellerReply', 'updatedAt'])
+        ) ||
+        (
+          existing().status != 'closed' &&
+          existing().buyerId == request.auth.uid &&
+          incoming().status == 'closed' &&
+          incoming().productId == existing().productId &&
+          incoming().buyerId == existing().buyerId &&
+          incoming().sellerId == existing().sellerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(enquiryId) && isAdmin();
+    }
+
+    // 9. Market Prices (Public read, admin write)
+    match /marketPrices/{priceId} {
+      allow get: if isValidId(priceId);
+      allow list: if true;
+      allow create: if isValidId(priceId) && isAdmin() &&
+        isValidMarketPrice(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(priceId) && isAdmin() &&
+        isValidMarketPrice(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['commodity', 'category', 'county', 'marketLocation', 'priceKsh', 'previousPriceKsh', 'unit', 'recordedDate', 'source', 'verified', 'isDemo', 'featuredOnHome', 'updatedAt']);
+      allow delete: if isValidId(priceId) && isAdmin();
+    }
+
+    // 10. Knowledge Centre Articles (Public published read, admin/verified expert write)
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().published == true || isOwner(existing().authorId) || isAdmin());
+      allow list: if existing().published == true || (isSignedIn() && existing().authorId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(articleId) && (isAdmin() || isVerifiedExpert()) &&
+        isValidArticle(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        (!('featuredOnHome' in incoming()) || isAdmin() || incoming().featuredOnHome == false) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(articleId) && isValidArticle(incoming()) && (
+        isAdmin() ||
+        (
+          isVerifiedExpert() &&
+          existing().authorId == request.auth.uid &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'section', 'topic', 'summary', 'content', 'symptoms', 'prevention', 'control', 'published', 'readTimeMinutes', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(articleId) && isAdmin();
+    }
+
+    // 11. Consultations (Farmer, assigned/verified expert, admin)
+    match /consultations/{consultationId} {
+      allow get: if isValidId(consultationId) && isSignedIn() && (
+        existing().farmerId == request.auth.uid ||
+        existing().assignedExpertId == request.auth.uid ||
+        isVerifiedExpert() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().farmerId == request.auth.uid ||
+        existing().assignedExpertId == request.auth.uid ||
+        isVerifiedExpert() ||
+        isAdmin()
+      );
+      allow create: if isValidId(consultationId) && isVerified() &&
+        isValidConsultation(incoming()) &&
+        incoming().farmerId == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(consultationId) && isVerified() && isValidConsultation(incoming()) && (
+        isAdmin() ||
+        (
+          existing().status != 'Closed' &&
+          (existing().assignedExpertId == request.auth.uid || isVerifiedExpert()) &&
+          incoming().farmerId == existing().farmerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().status in ['Assigned', 'In Progress', 'Answered', 'Closed'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedExpertId', 'assignedExpertName', 'updatedAt'])
+        ) ||
+        (
+          existing().status != 'Closed' &&
+          existing().farmerId == request.auth.uid &&
+          incoming().status == 'Closed' &&
+          incoming().farmerId == existing().farmerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(consultationId) && isAdmin();
+    }
+
+    // 12. Consultation Responses (Parent consultation gate + query-safe farmerId)
+    match /consultationResponses/{responseId} {
+      allow get: if isValidId(responseId) && isSignedIn() && (
+        isAdmin() ||
+        existing().farmerId == request.auth.uid ||
+        existing().authorId == request.auth.uid ||
+        isVerifiedExpert()
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().authorId == request.auth.uid ||
+        existing().farmerId == request.auth.uid ||
+        isVerifiedExpert()
+      );
+      allow create: if isValidId(responseId) && isVerified() &&
+        isValidConsultationResponse(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId)) &&
+        get(/databases/$(database)/documents/consultations/$(incoming().consultationId)).data.farmerId == incoming().farmerId &&
+        get(/databases/$(database)/documents/consultations/$(incoming().consultationId)).data.status != 'Closed' && (
+          isAdmin() ||
+          (incoming().authorRole == 'farmer' && incoming().farmerId == request.auth.uid) ||
+          (incoming().authorRole == 'expert' && isVerifiedExpert())
+        );
+      allow update: if false;
+      allow delete: if isValidId(responseId) && isAdmin();
+    }
+
+    // 13. Notifications (Scoped to recipient user or admin)
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId) && isVerified() &&
+        isValidNotification(incoming()) &&
+        incoming().read == false &&
+        incoming().createdAt == request.time &&
+        (incoming().type in ['enquiry', 'consultation', 'listing'] || isAdmin());
+      allow update: if isValidId(notificationId) && isVerified() && isValidNotification(incoming()) && (
+        isAdmin() ||
+        (
+          existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        )
+      );
+      allow delete: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 14. Announcements (Public active read, admin write)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isValidId(announcementId) && isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(announcementId) && isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'audience', 'active', 'featuredOnHome']);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // 15. Reports (Listing flags & admin exports)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow create: if isValidId(reportId) && isVerified() &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        (incoming().reportType == 'listing_flag' || isAdmin());
+      allow update: if isValidId(reportId) && isAdmin() &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 16. Activity Logs
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isVerified() &&
+        isValidActivityLog(incoming()) &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 17. Bookmarks
+    match /bookmarks/{bookmarkId} {
+      allow get: if isValidId(bookmarkId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(bookmarkId) && isVerified() &&
+        isValidBookmark(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        exists(/databases/$(database)/documents/articles/$(incoming().articleId)) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(bookmarkId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 18. Public Frontend Configuration (Public read, admin write)
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isValidId(configId) && isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+  }
+}

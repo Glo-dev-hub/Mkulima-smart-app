@@ -1,0 +1,359 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Core authenticated user account metadata and role status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "role": { "type": "string", "enum": ["farmer", "buyer", "expert", "admin"] },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subCounty": { "type": "string", "maxLength": 80 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "profileCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "role", "county", "status", "profileCompleted", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted administrator grant record managed only by existing admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "FarmerProfile": {
+      "title": "FarmerProfile",
+      "description": "Extended agricultural profile for registered farmers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subCounty": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "farmingCategory": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "farmSizeAcres": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "phone", "county", "subCounty", "farmingCategory", "createdAt", "updatedAt"]
+    },
+    "BuyerProfile": {
+      "title": "BuyerProfile",
+      "description": "Profile for produce buyers and agribusiness aggregators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "operatingLocation": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "producePurchased": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "businessName", "phone", "county", "operatingLocation", "producePurchased", "createdAt", "updatedAt"]
+    },
+    "ExpertProfile": {
+      "title": "ExpertProfile",
+      "description": "Publicly discoverable profile for agricultural experts and extension officers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "specialty": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "qualifications": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "yearsExperience": { "type": "number" },
+        "verified": { "type": "boolean" },
+        "bio": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "specialty", "qualifications", "county", "verified", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Marketplace and knowledge category definition.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["produce", "knowledge"] },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "type", "createdAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Farm produce listing created by an authenticated farmer.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "priceKsh": { "type": "number" },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["available", "reserved", "sold", "removed"] },
+        "imageUrls": { "type": "array", "description": "Max 5 image URLs" },
+        "reportedCount": { "type": "number" },
+        "featuredOnHome": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerId", "sellerName", "name", "category", "quantity", "unit", "priceKsh", "county", "location", "description", "status", "imageUrls", "reportedCount", "createdAt", "updatedAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Buyer purchase enquiry sent to a farmer for a specific produce listing.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "buyerContact": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "requestedQuantity": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "responded", "closed"] },
+        "sellerReply": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "sellerId", "sellerName", "buyerId", "buyerName", "buyerContact", "requestedQuantity", "message", "status", "createdAt", "updatedAt"]
+    },
+    "MarketPrice": {
+      "title": "MarketPrice",
+      "description": "Agricultural commodity price record managed and verified by administrators.",
+      "type": "object",
+      "properties": {
+        "commodity": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Cereals", "Legumes", "Vegetables", "Fruits", "Dairy products", "Livestock and livestock products"] },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "marketLocation": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "priceKsh": { "type": "number" },
+        "previousPriceKsh": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "recordedDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "source": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "verified": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "featuredOnHome": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commodity", "category", "county", "marketLocation", "priceKsh", "unit", "recordedDate", "source", "verified", "isDemo", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Agricultural Knowledge Centre educational guide.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "section": { "type": "string", "enum": ["Crop Production", "Livestock Management", "Pests and Diseases", "Soil and Farm Management"] },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "content": { "type": "string", "minLength": 30, "maxLength": 12000 },
+        "symptoms": { "type": "string", "maxLength": 1500 },
+        "prevention": { "type": "string", "maxLength": 1500 },
+        "control": { "type": "string", "maxLength": 1500 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "published": { "type": "boolean" },
+        "featuredOnHome": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "readTimeMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "section", "topic", "summary", "content", "authorId", "authorName", "published", "readTimeMinutes", "createdAt", "updatedAt"]
+    },
+    "Consultation": {
+      "title": "Consultation",
+      "description": "Farmer agricultural consultation question submitted to agricultural experts.",
+      "type": "object",
+      "properties": {
+        "farmerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "imageUrls": { "type": "array", "description": "Max 3 attached photo URLs" },
+        "status": { "type": "string", "enum": ["Pending", "Assigned", "In Progress", "Answered", "Closed"] },
+        "assignedExpertId": { "type": "string", "maxLength": 128 },
+        "assignedExpertName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmerId", "farmerName", "county", "topic", "title", "description", "imageUrls", "status", "createdAt", "updatedAt"]
+    },
+    "ConsultationResponse": {
+      "title": "ConsultationResponse",
+      "description": "Expert or farmer message within an authorized consultation.",
+      "type": "object",
+      "properties": {
+        "consultationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["farmer", "expert", "admin"] },
+        "message": { "type": "string", "minLength": 2, "maxLength": 2500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["consultationId", "farmerId", "authorId", "authorName", "authorRole", "message", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped notification item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["enquiry", "consultation", "listing", "announcement"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "link": { "type": "string", "maxLength": 200 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "message", "read", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Platform-wide announcement published by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "audience": { "type": "string", "enum": ["all", "farmers", "buyers", "experts"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "featuredOnHome": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "audience", "authorId", "active", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Flagged product listing report or exported administrative report metadata.",
+      "type": "object",
+      "properties": {
+        "reportType": { "type": "string", "enum": ["listing_flag", "admin_export"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportType", "reason", "reporterId", "status", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit trail entry for administrative and user actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "User saved agricultural knowledge resource.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "articleTitle": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "section": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "articleId", "articleTitle", "createdAt"]
+    },
+    "SiteFrontendConfig": {
+      "title": "SiteFrontendConfig",
+      "description": "Administrator-controlled configuration specifying frontend copy, section visibility, and item limits.",
+      "type": "object",
+      "properties": {
+        "heroEyebrow": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "heroHeadline": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "heroSubheadline": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "heroPrimaryCta": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "heroSecondaryCta": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "aboutTitle": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "aboutBody": { "type": "string", "minLength": 10, "maxLength": 1200 },
+        "announcementsSectionTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "marketplaceSectionTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "pricesSectionTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "knowledgeSectionTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "showAnnouncementsSection": { "type": "boolean" },
+        "showAboutSection": { "type": "boolean" },
+        "showFeaturesSection": { "type": "boolean" },
+        "showMarketplaceSection": { "type": "boolean" },
+        "showMarketPricesSection": { "type": "boolean" },
+        "showKnowledgeSection": { "type": "boolean" },
+        "showExpertsSection": { "type": "boolean" },
+        "showConsultationCta": { "type": "boolean" },
+        "maxMarketplaceItems": { "type": "number" },
+        "maxPriceItems": { "type": "number" },
+        "maxKnowledgeItems": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "heroEyebrow", "heroHeadline", "heroSubheadline", "heroPrimaryCta", "heroSecondaryCta",
+        "aboutTitle", "aboutBody", "announcementsSectionTitle", "marketplaceSectionTitle",
+        "pricesSectionTitle", "knowledgeSectionTitle", "showAnnouncementsSection", "showAboutSection",
+        "showFeaturesSection", "showMarketplaceSection", "showMarketPricesSection",
+        "showKnowledgeSection", "showExpertsSection", "showConsultationCta",
+        "maxMarketplaceItems", "maxPriceItems", "maxKnowledgeItems", "updatedBy", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user account documents containing PII." },
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Trusted administrator grant records." },
+    "/farmerProfiles/{userId}": { "schema": { "$ref": "#/entities/FarmerProfile" }, "description": "Farmer onboarding and farm details." },
+    "/buyerProfiles/{userId}": { "schema": { "$ref": "#/entities/BuyerProfile" }, "description": "Buyer onboarding and procurement details." },
+    "/expertProfiles/{userId}": { "schema": { "$ref": "#/entities/ExpertProfile" }, "description": "Agricultural expert profiles." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Marketplace and knowledge categories." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Public agricultural marketplace produce listings." },
+    "/enquiries/{enquiryId}": { "schema": { "$ref": "#/entities/Enquiry" }, "description": "Buyer-to-farmer purchase enquiries." },
+    "/marketPrices/{priceId}": { "schema": { "$ref": "#/entities/MarketPrice" }, "description": "Agricultural commodity market prices." },
+    "/articles/{articleId}": { "schema": { "$ref": "#/entities/Article" }, "description": "Agricultural knowledge centre guides." },
+    "/consultations/{consultationId}": { "schema": { "$ref": "#/entities/Consultation" }, "description": "Farmer consultation tickets." },
+    "/consultationResponses/{responseId}": { "schema": { "$ref": "#/entities/ConsultationResponse" }, "description": "Responses tied to a consultation ticket." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Per-user notifications." },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Admin announcements." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Listing flags and admin report logs." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Platform activity audit logs." },
+    "/bookmarks/{bookmarkId}": { "schema": { "$ref": "#/entities/Bookmark" }, "description": "User saved knowledge bookmarks." },
+    "/siteConfig/{configId}": { "schema": { "$ref": "#/entities/SiteFrontendConfig" }, "description": "Admin-managed public frontend configuration." }
+  }
+}
