@@ -578,7 +578,7 @@ service cloud.firestore {
           incoming().authorId == existing().authorId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'section', 'topic', 'summary', 'content', 'symptoms', 'prevention', 'control', 'published', 'readTimeMinutes', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'section', 'topic', 'summary', 'content', 'symptoms', 'prevention', 'control', 'imageUrl', 'published', 'readTimeMinutes', 'updatedAt'])
         )
       );
       allow delete: if isValidId(articleId) && isAdmin();

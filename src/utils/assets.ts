@@ -13,3 +13,18 @@ export const PRESET_PRODUCE_IMAGES: { label: string; url: string }[] = [
   { label: 'Fresh Dairy Milk', url: GENERATED_IMAGES.productDairyMilk },
   { label: 'Fresh Vegetables & Harvest', url: GENERATED_IMAGES.aboutFarmerHarvest },
 ];
+
+export function getFallbackImageForCategory(category?: string): string {
+  const lower = (category || '').toLowerCase();
+  if (lower.includes('fruit') || lower.includes('avocado') || lower.includes('mango')) {
+    return GENERATED_IMAGES.productHassAvocados;
+  }
+  if (lower.includes('dairy') || lower.includes('milk') || lower.includes('egg')) {
+    return GENERATED_IMAGES.productDairyMilk;
+  }
+  if (lower.includes('vegetable') || lower.includes('herb') || lower.includes('tuber')) {
+    return GENERATED_IMAGES.aboutFarmerHarvest;
+  }
+  return GENERATED_IMAGES.productMaizeHarvest;
+}
+

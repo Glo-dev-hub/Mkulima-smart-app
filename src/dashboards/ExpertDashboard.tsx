@@ -1,5 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Award, BookOpen, MessageSquare, Settings, ShieldAlert } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Award,
+  BookOpen,
+  Lock,
+  MessageSquare,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+} from 'lucide-react';
 import { DashboardLayout, SidebarNavItem } from '../layouts/DashboardLayout';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -19,15 +28,27 @@ import {
   KNOWLEDGE_SECTIONS,
   KnowledgeSection,
 } from '../types';
-import { formatFirestoreDate } from '../utils/formatters';
+import { formatFirestoreDate, sanitizeImageUrl } from '../utils/formatters';
 import { formatFriendlyError } from '../firebase/errors';
+import {
+  MediaUploadProgress,
+  confirmUploadedAssets,
+  isPrivateSupabaseMediaUrl,
+  resolvePrivateMediaUrls,
+  rollbackUploadedAssets,
+  uploadImageToSupabase,
+} from '../services/supabaseMediaService';
+import { ImageUploader } from '../components/ImageUploader';
+import { SafeImage } from '../components/SafeImage';
 
 export const ExpertDashboard: React.FC = () => {
   const { firebaseUser, expertProfile, isVerifiedExpert, refreshProfile } = useAuth();
   const { showToast } = useToast();
+  const threadRef = useRef<HTMLDivElement>(null);
 
   const [activeTab, setActiveTab] = useState('consultations');
   const [consultations, setConsultations] = useState<Consultation[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Consultation | null>(null);
   const [responses, setResponses] = useState<ConsultationResponse[]>([]);
   const [replyText, setReplyText] = useState('');
@@ -39,7 +60,12 @@ export const ExpertDashboard: React.FC = () => {
   const [artTopic, setArtTopic] = useState('');
   const [artSummary, setArtSummary] = useState('');
   const [artContent, setArtContent] = useState('');
+  const [artExistingImageUrls, setArtExistingImageUrls] = useState<string[]>([]);
+  const [artImageFiles, setArtImageFiles] = useState<File[]>([]);
+  const [artUploadProgress, setArtUploadProgress] = useState<MediaUploadProgress | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [resolvedImageMap, setResolvedImageMap] = useState<Record<string, string>>({});
+  const [loadingAttachments, setLoadingAttachments] = useState(false);
 
   // Profile
   const [fullName, setFullName] = useState(expertProfile?.fullName || '');
@@ -48,14 +74,22 @@ export const ExpertDashboard: React.FC = () => {
   const [county, setCounty] = useState(expertProfile?.county || 'Nakuru');
   const [yearsExperience, setYearsExperience] = useState(String(expertProfile?.yearsExperience ?? 2));
   const [bio, setBio] = useState(expertProfile?.bio || '');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const loadConsultations = useCallback(async () => {
     if (!isVerifiedExpert) {
       setConsultations([]);
+      setLoadError(null);
       return;
     }
-    const items = await listExpertConsultations().catch(() => []);
-    setConsultations(items);
+    setLoadError(null);
+    try {
+      const items = await listExpertConsultations();
+      setConsultations(items);
+    } catch {
+      setConsultations([]);
+      setLoadError('Could not load farmer consultations right now.');
+    }
   }, [isVerifiedExpert]);
 
   useEffect(() => {
@@ -76,9 +110,31 @@ export const ExpertDashboard: React.FC = () => {
   const openThread = async (item: Consultation) => {
     setSelected(item);
     setStatusUpdate(item.status);
+    setResolvedImageMap({});
+    setTimeout(() => {
+      if (window.innerWidth < 1024 && threadRef.current) {
+        threadRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
     if (!item.id) return;
-    const msgs = await listConsultationResponses(item.id).catch(() => []);
-    setResponses(msgs);
+    const hasPrivateUrls = (item.imageUrls || []).some((u) => isPrivateSupabaseMediaUrl(u));
+    if (hasPrivateUrls) {
+      setLoadingAttachments(true);
+    }
+    try {
+      const [msgs, signedMap] = await Promise.all([
+        listConsultationResponses(item.id),
+        item.imageUrls && item.imageUrls.length > 0
+          ? resolvePrivateMediaUrls(item.id, item.imageUrls).catch(() => ({}))
+          : Promise.resolve({}),
+      ]);
+      setResponses(msgs);
+      setResolvedImageMap(signedMap);
+    } catch (err) {
+      showToast('error', 'Could not load consultation details', formatFriendlyError(err));
+    } finally {
+      setLoadingAttachments(false);
+    }
   };
 
   const handleSendResponse = async (e: React.FormEvent) => {
@@ -120,33 +176,67 @@ export const ExpertDashboard: React.FC = () => {
     e.preventDefault();
     if (!firebaseUser || !isVerifiedExpert) return;
     setPublishing(true);
+    setArtUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
     try {
-      await createArticle({
+      let imageUrl: string | undefined = artExistingImageUrls[0] || undefined;
+      if (artImageFiles.length > 0) {
+        const file = artImageFiles[0];
+        const uploaded = await uploadImageToSupabase('article', file, (percent) =>
+          setArtUploadProgress({
+            fileIndex: 0,
+            totalFiles: 1,
+            fileName: file.name,
+            percent,
+          })
+        );
+        imageUrl = uploaded.canonicalUrl;
+        uploadedAssetIds.push(uploaded.assetId);
+      }
+
+      const articleId = await createArticle({
         title: artTitle.trim(),
         section: artSection,
         topic: artTopic.trim(),
         summary: artSummary.trim(),
         content: artContent.trim(),
+        imageUrl,
         authorId: firebaseUser.uid,
         authorName: expertProfile?.fullName || 'Agricultural Expert',
         published: true,
         readTimeMinutes: Math.max(2, Math.round(artContent.trim().split(/\s+/).length / 150)),
       });
+
+      if (uploadedAssetIds.length > 0) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'article',
+          entityId: articleId,
+        });
+      }
+
       setArtTitle('');
       setArtTopic('');
       setArtSummary('');
       setArtContent('');
+      setArtExistingImageUrls([]);
+      setArtImageFiles([]);
       showToast('success', 'Educational guide published to Knowledge Centre');
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Failed to publish guide', formatFriendlyError(err));
     } finally {
       setPublishing(false);
+      setArtUploadProgress(null);
     }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUser) return;
+    setSavingProfile(true);
     try {
       await saveExpertProfile(
         firebaseUser.uid,
@@ -164,6 +254,8 @@ export const ExpertDashboard: React.FC = () => {
       showToast('success', 'Expert profile updated');
     } catch (err) {
       showToast('error', 'Update failed', formatFriendlyError(err));
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -194,6 +286,23 @@ export const ExpertDashboard: React.FC = () => {
             review by an administrator. Once verified, you will gain full access to answer farmer
             consultations and publish Knowledge Centre guides.
           </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadConsultations()}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0E3A26] hover:underline"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
         </div>
       )}
 
@@ -234,11 +343,41 @@ export const ExpertDashboard: React.FC = () => {
             )}
           </div>
 
-          <div className="lg:col-span-7">
+          <div ref={threadRef} className="lg:col-span-7">
             {selected ? (
               <div className="rounded-xl bg-white border border-[#dce4de] p-6 space-y-4">
                 <h3 className="text-lg font-bold text-[#17201b]">{selected.title}</h3>
                 <p className="text-sm text-slate-700 whitespace-pre-line">{selected.description}</p>
+                {selected.imageUrls && selected.imageUrls.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <Lock className="w-3.5 h-3.5 text-[#1A6B3C]" />
+                      <span>Protected field attachment — temporary signed access</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {selected.imageUrls.map((url, idx) => {
+                        const isPrivate = isPrivateSupabaseMediaUrl(url);
+                        const displayUrl = isPrivate ? resolvedImageMap[url] || '' : url;
+                        return (
+                          <div
+                            key={`${url}-${idx}`}
+                            className="aspect-square rounded-lg overflow-hidden border border-[#dce4de] bg-slate-50"
+                          >
+                            {isPrivate && loadingAttachments && !displayUrl ? (
+                              <div className="w-full h-full animate-pulse bg-slate-100" />
+                            ) : (
+                              <SafeImage
+                                src={sanitizeImageUrl(displayUrl, '')}
+                                alt={`Crop photo ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-2 border-t border-slate-100 pt-3">
                   {responses.map((r) => (
                     <div key={r.id} className="rounded-lg bg-[#f7f9f7] border border-[#dce4de] p-3 text-xs">
@@ -361,10 +500,20 @@ export const ExpertDashboard: React.FC = () => {
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+              <ImageUploader
+                label="Guide Cover Image (Optional)"
+                maxFiles={1}
+                existingUrls={artExistingImageUrls}
+                onChangeExistingUrls={setArtExistingImageUrls}
+                pendingFiles={artImageFiles}
+                onChangePendingFiles={setArtImageFiles}
+                uploading={publishing}
+                uploadProgress={artUploadProgress}
+              />
               <button
                 type="submit"
                 disabled={publishing}
-                className="rounded-lg bg-[#0E3A26] px-5 py-2.5 text-sm font-semibold text-white"
+                className="rounded-lg bg-[#0E3A26] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
                 {publishing ? 'Publishing...' : 'Publish Guide'}
               </button>
@@ -454,9 +603,10 @@ export const ExpertDashboard: React.FC = () => {
           </div>
           <button
             type="submit"
-            className="rounded-lg bg-[#0E3A26] px-5 py-2.5 text-sm font-semibold text-white"
+            disabled={savingProfile}
+            className="rounded-lg bg-[#0E3A26] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1A6B3C] disabled:opacity-60"
           >
-            Save Profile
+            {savingProfile ? 'Saving...' : 'Save Profile'}
           </button>
         </form>
       )}

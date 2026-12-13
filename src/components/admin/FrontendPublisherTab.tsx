@@ -12,7 +12,6 @@ import {
   Plus,
   RotateCcw,
   Save,
-  Upload,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -23,7 +22,14 @@ import {
   createProduct,
   saveSiteFrontendConfig,
 } from '../../services/firestoreService';
-import { uploadImageToStorage } from '../../services/storageService';
+import {
+  MediaUploadProgress,
+  confirmUploadedAssets,
+  rollbackUploadedAssets,
+  uploadImageToSupabase,
+  uploadMultipleImagesToSupabase,
+} from '../../services/supabaseMediaService';
+import { ImageUploader } from '../ImageUploader';
 import {
   Announcement,
   Article,
@@ -67,6 +73,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
   // Quick Post Composer state
   const [postType, setPostType] = useState<QuickPostType>('product');
   const [posting, setPosting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<MediaUploadProgress | null>(null);
 
   // Produce form
   const [pName, setPName] = useState('');
@@ -78,6 +85,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
   const [pLocation, setPLocation] = useState('');
   const [pDesc, setPDesc] = useState('');
   const [pImageUrl, setPImageUrl] = useState(PRESET_PRODUCE_IMAGES[0].url);
+  const [pExistingUrls, setPExistingUrls] = useState<string[]>([]);
   const [pFiles, setPFiles] = useState<File[]>([]);
   const [pFeatured, setPFeatured] = useState(true);
 
@@ -92,6 +100,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
   const [mpDate, setMpDate] = useState(new Date().toISOString().slice(0, 10));
   const [mpSource, setMpSource] = useState('Mkulima Smart Admin Market Desk');
   const [mpVerified, setMpVerified] = useState(true);
+  const [mpIsDemo, setMpIsDemo] = useState(false);
   const [mpFeatured, setMpFeatured] = useState(true);
 
   // Knowledge Article form
@@ -103,6 +112,8 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
   const [artSymptoms, setArtSymptoms] = useState('');
   const [artPrevention, setArtPrevention] = useState('');
   const [artControl, setArtControl] = useState('');
+  const [artExistingImageUrls, setArtExistingImageUrls] = useState<string[]>([]);
+  const [artImageFiles, setArtImageFiles] = useState<File[]>([]);
   const [artPublished, setArtPublished] = useState(true);
   const [artFeatured, setArtFeatured] = useState(true);
 
@@ -125,6 +136,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
     if (!firebaseUser) return;
 
     setPosting(true);
+    const uploadedAssetIds: string[] = [];
     try {
       if (postType === 'product') {
         const qty = Number(pQuantity);
@@ -138,15 +150,17 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
           setPosting(false);
           return;
         }
-        const imageUrls: string[] = [];
-        for (const file of pFiles.slice(0, 5)) {
-          const uploaded = await uploadImageToStorage('products', firebaseUser.uid, file);
-          imageUrls.push(uploaded);
-        }
+        const uploaded = await uploadMultipleImagesToSupabase(
+          'product',
+          pFiles.slice(0, Math.max(0, 5 - pExistingUrls.length)),
+          setUploadProgress
+        );
+        uploadedAssetIds.push(...uploaded.map((u) => u.assetId));
+        const imageUrls = [...pExistingUrls, ...uploaded.map((u) => u.canonicalUrl)].slice(0, 5);
         if (imageUrls.length === 0 && pImageUrl.trim()) {
           imageUrls.push(pImageUrl.trim());
         }
-        await createProduct({
+        const productId = await createProduct({
           sellerId: firebaseUser.uid,
           sellerName: userAccount?.fullName || firebaseUser.displayName || 'Mkulima Smart Admin',
           name: pName.trim(),
@@ -160,11 +174,19 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
           imageUrls,
           featuredOnHome: pFeatured,
         });
+        if (uploadedAssetIds.length > 0) {
+          await confirmUploadedAssets({
+            assetIds: uploadedAssetIds,
+            entityType: 'product',
+            entityId: productId,
+          });
+        }
         setPName('');
         setPQuantity('');
         setPPrice('');
         setPLocation('');
         setPDesc('');
+        setPExistingUrls([]);
         setPFiles([]);
         showToast('success', 'Produce listing posted to frontend');
       } else if (postType === 'price') {
@@ -185,7 +207,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
           recordedDate: mpDate,
           source: mpSource.trim(),
           verified: mpVerified,
-          isDemo: false,
+          isDemo: mpIsDemo,
           featuredOnHome: mpFeatured,
           createdBy: firebaseUser.uid,
         });
@@ -193,6 +215,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
         setMpMarket('');
         setMpPrice('');
         setMpPrevPrice('');
+        setMpIsDemo(false);
         showToast('success', 'Market price posted to frontend');
       } else if (postType === 'article') {
         if (artTitle.trim().length < 5 || artContent.trim().length < 30 || artSummary.trim().length < 10) {
@@ -204,8 +227,22 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
           setPosting(false);
           return;
         }
+        let imageUrl: string | undefined = artExistingImageUrls[0] || undefined;
+        if (artImageFiles.length > 0) {
+          const file = artImageFiles[0];
+          const uploaded = await uploadImageToSupabase('article', file, (percent) =>
+            setUploadProgress({
+              fileIndex: 0,
+              totalFiles: 1,
+              fileName: file.name,
+              percent,
+            })
+          );
+          imageUrl = uploaded.canonicalUrl;
+          uploadedAssetIds.push(uploaded.assetId);
+        }
         const readTime = Math.max(2, Math.round(artContent.trim().split(/\s+/).length / 150));
-        await createArticle({
+        const articleId = await createArticle({
           title: artTitle.trim(),
           section: artSection,
           topic: artTopic.trim() || artSection,
@@ -214,12 +251,20 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
           symptoms: artSymptoms.trim() || undefined,
           prevention: artPrevention.trim() || undefined,
           control: artControl.trim() || undefined,
+          imageUrl,
           authorId: firebaseUser.uid,
           authorName: userAccount?.fullName || 'Mkulima Smart Editorial Desk',
           published: artPublished,
           featuredOnHome: artFeatured,
           readTimeMinutes: readTime,
         });
+        if (uploadedAssetIds.length > 0) {
+          await confirmUploadedAssets({
+            assetIds: uploadedAssetIds,
+            entityType: 'article',
+            entityId: articleId,
+          });
+        }
         setArtTitle('');
         setArtTopic('');
         setArtSummary('');
@@ -227,6 +272,8 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
         setArtSymptoms('');
         setArtPrevention('');
         setArtControl('');
+        setArtExistingImageUrls([]);
+        setArtImageFiles([]);
         showToast('success', artPublished ? 'Guide published to frontend' : 'Guide saved as draft');
       } else {
         if (annTitle.trim().length < 3 || annMessage.trim().length < 5) {
@@ -249,9 +296,13 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
 
       await onRefresh();
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Failed to publish', formatFriendlyError(err));
     } finally {
       setPosting(false);
+      setUploadProgress(null);
     }
   };
 
@@ -507,13 +558,14 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Cover Photo Preset or URL
+                    Fallback Cover Preset (if no photo uploaded)
                   </label>
                   <select
                     value={pImageUrl}
                     onChange={(e) => setPImageUrl(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
                   >
+                    <option value="">None (use uploaded photos only)</option>
                     {PRESET_PRODUCE_IMAGES.map((img) => (
                       <option key={img.url} value={img.url}>
                         {img.label}
@@ -521,25 +573,17 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Or Upload Photos (Optional)
-                  </label>
-                  <label className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
-                    <Upload className="w-4 h-4 text-[#1A6B3C]" />
-                    <span className="truncate">
-                      {pFiles.length > 0 ? `${pFiles.length} file(s) selected` : 'Upload custom photos'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => setPFiles(Array.from(e.target.files || []).slice(0, 5))}
-                    />
-                  </label>
-                </div>
               </div>
+              <ImageUploader
+                label="Upload Produce Photos (Up to 5)"
+                maxFiles={5}
+                existingUrls={pExistingUrls}
+                onChangeExistingUrls={setPExistingUrls}
+                pendingFiles={pFiles}
+                onChangePendingFiles={setPFiles}
+                uploading={posting && postType === 'product'}
+                uploadProgress={postType === 'product' ? uploadProgress : null}
+              />
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Listing Description (10+ characters) *
@@ -667,7 +711,7 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Source *</label>
                   <input
@@ -685,6 +729,14 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
                     onChange={(e) => setMpVerified(e.target.checked)}
                   />
                   Mark as Verified Official Price
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-amber-800 mt-4">
+                  <input
+                    type="checkbox"
+                    checked={mpIsDemo}
+                    onChange={(e) => setMpIsDemo(e.target.checked)}
+                  />
+                  Label as Sample / Demo Data
                 </label>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E3A26] mt-4">
                   <input
@@ -789,6 +841,16 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
+              <ImageUploader
+                label="Guide Cover Image (Optional)"
+                maxFiles={1}
+                existingUrls={artExistingImageUrls}
+                onChangeExistingUrls={setArtExistingImageUrls}
+                pendingFiles={artImageFiles}
+                onChangePendingFiles={setArtImageFiles}
+                uploading={posting && postType === 'article'}
+                uploadProgress={postType === 'article' ? uploadProgress : null}
+              />
               <div className="flex flex-wrap gap-6">
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
                   <input

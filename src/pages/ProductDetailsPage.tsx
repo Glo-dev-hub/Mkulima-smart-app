@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowLeft, Flag, MapPin, Send, User } from 'lucide-react';
-import { GENERATED_IMAGES } from '../utils/assets';
+import { AlertCircle, ArrowLeft, Calculator, Flag, MapPin, RefreshCw, Send, User } from 'lucide-react';
+import { getFallbackImageForCategory } from '../utils/assets';
 import { createEnquiry, flagProduct, getProductById } from '../services/firestoreService';
 import { Product } from '../types';
 import { formatFirestoreDate, formatKsh, sanitizeImageUrl } from '../utils/formatters';
@@ -15,13 +15,15 @@ export const ProductDetailsPage: React.FC = () => {
   const location = useLocation();
   const stateProduct = (location.state as { product?: Product } | null)?.product;
 
-  const { firebaseUser, userAccount } = useAuth();
+  const { firebaseUser, userAccount, isAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [product, setProduct] = useState<Product | null>(stateProduct || null);
   const [activeImgIndex, setActiveImgIndex] = useState(0);
   const [loading, setLoading] = useState(!stateProduct);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [estimatedUnits, setEstimatedUnits] = useState<string>('1');
   const [buyerContact, setBuyerContact] = useState(userAccount?.phone || firebaseUser?.email || '');
   const [requestedQuantity, setRequestedQuantity] = useState('');
   const [message, setMessage] = useState('');
@@ -37,30 +39,35 @@ export const ProductDetailsPage: React.FC = () => {
     }
   }, [userAccount, buyerContact]);
 
-  useEffect(() => {
+  const loadProduct = useCallback(async () => {
     if (!productId) return;
+    setLoading(!stateProduct);
+    setLoadError(null);
+    try {
+      const item = await getProductById(productId);
+      setProduct(item);
+    } catch {
+      if (!stateProduct) {
+        setLoadError('Could not load this produce listing right now. Please try again.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [productId, stateProduct]);
 
-    let mounted = true;
-    setLoading(true);
-    getProductById(productId)
-      .then((item) => {
-        if (mounted) setProduct(item);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [productId]);
+  useEffect(() => {
+    void loadProduct();
+  }, [loadProduct]);
 
   const handleEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!product || !product.id) return;
     if (!firebaseUser) {
       showToast('warning', 'Sign in required', 'Please sign in to send an enquiry to the farmer.');
+      return;
+    }
+    if (firebaseUser.uid === product.sellerId) {
+      showToast('warning', 'You cannot send an enquiry on your own listing.');
       return;
     }
     if (!firebaseUser.emailVerified) {
@@ -123,6 +130,32 @@ export const ProductDetailsPage: React.FC = () => {
     );
   }
 
+  if (loadError && !product) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <AlertCircle className="w-10 h-10 text-red-600 mx-auto mb-3" />
+        <h1 className="font-display text-2xl font-bold text-[#17201b]">Could Not Load Listing</h1>
+        <p className="mt-2 text-sm text-slate-600">{loadError}</p>
+        <div className="mt-5 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void loadProduct()}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#0E3A26] px-4 py-2 text-sm font-semibold text-white"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Retry
+          </button>
+          <Link
+            to="/marketplace"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+          >
+            Back to Marketplace
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
@@ -141,10 +174,12 @@ export const ProductDetailsPage: React.FC = () => {
     );
   }
 
+  const fallbackImg = getFallbackImageForCategory(product.category);
   const gallery =
-    product.imageUrls && product.imageUrls.length > 0
-      ? product.imageUrls
-      : [GENERATED_IMAGES.productMaizeHarvest];
+    product.imageUrls && product.imageUrls.length > 0 ? product.imageUrls : [fallbackImg];
+  const isOwner = Boolean(firebaseUser && firebaseUser.uid === product.sellerId);
+  const parsedUnits = Math.max(0, Number(estimatedUnits) || 0);
+  const estimatedTotal = parsedUnits * product.priceKsh;
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -161,7 +196,8 @@ export const ProductDetailsPage: React.FC = () => {
         <div className="lg:col-span-7 space-y-5">
           <div className="overflow-hidden rounded-xl border border-[#dce4de] bg-white aspect-[4/3]">
             <SafeImage
-              src={sanitizeImageUrl(gallery[activeImgIndex], GENERATED_IMAGES.productMaizeHarvest)}
+              src={sanitizeImageUrl(gallery[activeImgIndex], fallbackImg)}
+              fallbackSrc={fallbackImg}
               alt={product.name}
               className="w-full h-full object-cover"
               loading="eager"
@@ -180,7 +216,8 @@ export const ProductDetailsPage: React.FC = () => {
                   }`}
                 >
                   <SafeImage
-                    src={sanitizeImageUrl(imgUrl, GENERATED_IMAGES.productMaizeHarvest)}
+                    src={sanitizeImageUrl(imgUrl, fallbackImg)}
+                    fallbackSrc={fallbackImg}
                     alt={`${product.name} view ${idx + 1}`}
                     className="w-full h-full object-cover"
                   />
@@ -213,7 +250,15 @@ export const ProductDetailsPage: React.FC = () => {
               </div>
               <div>
                 <span className="text-xs text-slate-500 block">Availability</span>
-                <span className="text-sm font-bold capitalize text-emerald-800">
+                <span
+                  className={`text-sm font-bold capitalize ${
+                    product.status === 'available'
+                      ? 'text-emerald-800'
+                      : product.status === 'reserved'
+                      ? 'text-amber-700'
+                      : 'text-slate-600'
+                  }`}
+                >
                   {product.status}
                 </span>
               </div>
@@ -225,7 +270,7 @@ export const ProductDetailsPage: React.FC = () => {
             </div>
 
             <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <span className="inline-flex items-center gap-1.5">
                   <User className="w-4 h-4 text-[#1A6B3C]" />
                   {product.sellerName}
@@ -236,7 +281,7 @@ export const ProductDetailsPage: React.FC = () => {
                 </span>
               </div>
 
-              {firebaseUser && (
+              {firebaseUser && !isOwner && (
                 <button
                   type="button"
                   onClick={() => setFlagOpen((v) => !v)}
@@ -285,8 +330,43 @@ export const ProductDetailsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Contact Farmer / Send Purchase Enquiry */}
-        <div className="lg:col-span-5">
+        {/* Contact Farmer / Cost Estimator / Send Purchase Enquiry */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Interactive Order Cost Estimator */}
+          <div className="rounded-xl bg-[#f7f9f7] border border-[#dce4de] p-5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1A6B3C]">
+              <Calculator className="w-4 h-4" />
+              Order Cost Estimator
+            </div>
+            <div className="mt-3 flex items-end gap-3">
+              <div className="flex-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Quantity ({product.unit}s)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, product.quantity)}
+                  value={estimatedUnits}
+                  onChange={(e) => setEstimatedUnits(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-tabular focus:border-[#1A6B3C] focus:outline-none"
+                />
+              </div>
+              <div className="text-right">
+                <span className="block text-[11px] text-slate-500">Estimated Total</span>
+                <span className="font-mono-tabular text-lg font-bold text-[#0E3A26]">
+                  {formatKsh(estimatedTotal)}
+                </span>
+              </div>
+            </div>
+            {parsedUnits > product.quantity && (
+              <p className="mt-2 text-xs text-amber-700">
+                Note: Exceeds currently listed stock ({product.quantity} {product.unit}s). Ask the
+                seller about upcoming harvest batches.
+              </p>
+            )}
+          </div>
+
           <div className="rounded-xl bg-white border border-[#dce4de] p-6 sticky top-24">
             <h2 className="font-display text-2xl font-bold text-[#17201b]">
               Send Purchase Enquiry
@@ -296,7 +376,22 @@ export const ProductDetailsPage: React.FC = () => {
               Smart does not process online payments; agree on delivery and payment directly.
             </p>
 
-            {!firebaseUser ? (
+            {isOwner ? (
+              <div className="mt-5 rounded-lg border border-[#dce4de] bg-[#f7f9f7] p-4 space-y-3">
+                <p className="text-sm font-semibold text-[#17201b]">
+                  This is your own produce listing.
+                </p>
+                <p className="text-xs text-slate-600">
+                  Manage quantity, pricing, status, or photos from your dashboard.
+                </p>
+                <Link
+                  to={isAdmin ? '/dashboard/admin' : '/dashboard/farmer'}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#0E3A26] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C]"
+                >
+                  Manage Listing in Dashboard
+                </Link>
+              </div>
+            ) : !firebaseUser ? (
               <div className="mt-5 space-y-3">
                 <p className="text-xs text-slate-600">
                   Sign in as a Buyer or Farmer to send an enquiry and track seller responses.
@@ -325,9 +420,25 @@ export const ProductDetailsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Quantity Needed *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Quantity Needed *
+                    </label>
+                    {parsedUnits > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRequestedQuantity(
+                            `${parsedUnits} ${product.unit}${parsedUnits === 1 ? '' : 's'}`
+                          )
+                        }
+                        className="text-[11px] font-semibold text-[#1A6B3C] hover:underline"
+                      >
+                        Use {parsedUnits} {product.unit}
+                        {parsedUnits === 1 ? '' : 's'}
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     required

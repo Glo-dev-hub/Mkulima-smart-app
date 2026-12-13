@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, LayoutDashboard, MessageSquare, Settings, ShoppingBasket } from 'lucide-react';
+import {
+  AlertCircle,
+  Bell,
+  LayoutDashboard,
+  MessageSquare,
+  RefreshCw,
+  Settings,
+  ShoppingBasket,
+} from 'lucide-react';
 import { DashboardLayout, SidebarNavItem } from '../layouts/DashboardLayout';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -27,6 +35,7 @@ export const BuyerDashboard: React.FC = () => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [businessName, setBusinessName] = useState(buyerProfile?.businessName || userAccount?.fullName || '');
   const [phone, setPhone] = useState(buyerProfile?.phone || userAccount?.phone || '');
@@ -41,15 +50,20 @@ export const BuyerDashboard: React.FC = () => {
   const loadData = useCallback(async () => {
     if (!firebaseUser) return;
     setLoading(true);
+    setLoadError(null);
     try {
-      const [enqs, notifs, anns] = await Promise.all([
-        listBuyerEnquiries(firebaseUser.uid).catch(() => []),
-        listUserNotifications(firebaseUser.uid).catch(() => []),
-        listActiveAnnouncements().catch(() => []),
+      const results = await Promise.allSettled([
+        listBuyerEnquiries(firebaseUser.uid),
+        listUserNotifications(firebaseUser.uid),
+        listActiveAnnouncements(),
       ]);
-      setEnquiries(enqs);
-      setNotifications(notifs);
-      setAnnouncements(anns);
+      const [enqRes, notifRes, annRes] = results;
+      setEnquiries(enqRes.status === 'fulfilled' ? enqRes.value : []);
+      setNotifications(notifRes.status === 'fulfilled' ? notifRes.value : []);
+      setAnnouncements(annRes.status === 'fulfilled' ? annRes.value : []);
+      if (results.some((r) => r.status === 'rejected')) {
+        setLoadError('Some dashboard data could not be loaded. Try refreshing.');
+      }
     } finally {
       setLoading(false);
     }
@@ -128,6 +142,23 @@ export const BuyerDashboard: React.FC = () => {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
     >
+      {loadError && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0E3A26] hover:underline"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
       {activeTab === 'overview' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -226,9 +257,13 @@ export const BuyerDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={async () => {
-                      await closeEnquiry(enq.id!);
-                      showToast('success', 'Enquiry closed');
-                      await loadData();
+                      try {
+                        await closeEnquiry(enq.id!);
+                        showToast('success', 'Enquiry closed');
+                        await loadData();
+                      } catch (err) {
+                        showToast('error', 'Could not close enquiry', formatFriendlyError(err));
+                      }
                     }}
                     className="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
@@ -264,8 +299,12 @@ export const BuyerDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={async () => {
-                      await markNotificationRead(n.id!);
-                      await loadData();
+                      try {
+                        await markNotificationRead(n.id!);
+                        await loadData();
+                      } catch (err) {
+                        showToast('error', 'Update failed', formatFriendlyError(err));
+                      }
                     }}
                     className="text-xs font-semibold text-[#0E3A26]"
                   >

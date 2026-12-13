@@ -17,8 +17,9 @@ export const Footer: React.FC = () => {
               </span>
             </div>
             <p className="mt-3 text-sm text-emerald-100/80 max-w-md leading-relaxed">
-              Connecting Kenyan small-scale farmers directly with produce buyers, verified market
-              price records, practical agronomy resources, and qualified agricultural experts.
+              Connecting Kenyan small-scale farmers, agricultural produce buyers, students, and
+              information seekers with direct market discovery, county price intelligence,
+              structured agronomy guides, and verified agricultural experts.
             </p>
           </div>
 
@@ -37,7 +38,7 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <Link to="/knowledge" className="hover:text-[#84CC16] transition-colors">
-                  Agricultural Knowledge Centre
+                  Knowledge &amp; Study Library
                 </Link>
               </li>
               <li>
@@ -53,7 +54,7 @@ export const Footer: React.FC = () => {
             <ul className="space-y-2 text-sm text-emerald-100/80">
               <li>
                 <Link to="/auth?mode=register" className="hover:text-[#84CC16] transition-colors">
-                  Register as Farmer or Buyer
+                  Register Account
                 </Link>
               </li>
               <li>
@@ -62,9 +63,9 @@ export const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
-                <a href="/#about" className="hover:text-[#84CC16] transition-colors">
+                <Link to="/#about" className="hover:text-[#84CC16] transition-colors">
                   About Mkulima Smart
-                </a>
+                </Link>
               </li>
               <li>
                 <Link to="/offline" className="hover:text-[#84CC16] transition-colors">
@@ -76,8 +77,8 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="mt-10 pt-6 border-t border-emerald-800/70 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-emerald-200/70">
-          <p>© {new Date().getFullYear()} Mkulima Smart. Built for Kenyan Smallholder Agriculture.</p>
-          <p>Educational content and direct farmer-to-buyer discovery platform.</p>
+          <p>© {new Date().getFullYear()} Mkulima Smart. Built for Kenyan Agriculture.</p>
+          <p>Direct farmer-to-buyer discovery &amp; verified agricultural education.</p>
         </div>
       </div>
     </footer>

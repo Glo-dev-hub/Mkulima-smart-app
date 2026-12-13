@@ -184,7 +184,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAdmin =
     Boolean(firebaseUser?.emailVerified) &&
     (hasAdminDoc ||
-      userAccount?.role === 'admin' ||
       firebaseUser?.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase());
 
   const isVerifiedExpert =

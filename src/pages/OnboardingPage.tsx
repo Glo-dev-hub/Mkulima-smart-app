@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Award, ShoppingBag, Tractor, Upload } from 'lucide-react';
+import { Award, ShoppingBag, Tractor } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -9,7 +9,13 @@ import {
   saveExpertProfile,
   saveFarmerProfile,
 } from '../services/firestoreService';
-import { uploadImageToStorage } from '../services/storageService';
+import {
+  MediaUploadProgress,
+  confirmUploadedAssets,
+  rollbackUploadedAssets,
+  uploadImageToSupabase,
+} from '../services/supabaseMediaService';
+import { ImageUploader } from '../components/ImageUploader';
 import { FARMING_CATEGORIES, KENYA_COUNTIES } from '../types';
 import { formatFriendlyError } from '../firebase/errors';
 
@@ -27,7 +33,11 @@ export const OnboardingPage: React.FC = () => {
   const [subCounty, setSubCounty] = useState('');
   const [farmingCategory, setFarmingCategory] = useState(FARMING_CATEGORIES[0]);
   const [farmSizeAcres, setFarmSizeAcres] = useState('2');
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [existingPhotoUrls, setExistingPhotoUrls] = useState<string[]>(() =>
+    firebaseUser?.photoURL ? [firebaseUser.photoURL] : []
+  );
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<MediaUploadProgress | null>(null);
 
   // Buyer fields
   const [businessName, setBusinessName] = useState('');
@@ -52,10 +62,26 @@ export const OnboardingPage: React.FC = () => {
     }
 
     setSaving(true);
+    setUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
     try {
-      let photoUrl = firebaseUser.photoURL || '';
-      if (photoFile) {
-        photoUrl = await uploadImageToStorage('profiles', firebaseUser.uid, photoFile);
+      let photoUrl = existingPhotoUrls[0] || '';
+      if (photoFiles.length > 0) {
+        const file = photoFiles[0];
+        const uploaded = await uploadImageToSupabase(
+          'profile',
+          file,
+          (percent) =>
+            setUploadProgress({
+              fileIndex: 0,
+              totalFiles: 1,
+              fileName: file.name,
+              percent,
+            }),
+          { entityId: firebaseUser.uid, onboardingRole: role }
+        );
+        photoUrl = uploaded.canonicalUrl;
+        uploadedAssetIds.push(uploaded.assetId);
       }
 
       const displayName =
@@ -113,13 +139,25 @@ export const OnboardingPage: React.FC = () => {
         );
       }
 
+      if (uploadedAssetIds.length > 0) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'user_profile',
+          entityId: firebaseUser.uid,
+        });
+      }
+
       await refreshProfile();
       showToast('success', 'Profile completed', 'Welcome to Mkulima Smart.');
       navigate(`/dashboard/${role}`, { replace: true });
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Could not save profile', formatFriendlyError(err));
     } finally {
       setSaving(false);
+      setUploadProgress(null);
     }
   };
 
@@ -296,24 +334,6 @@ export const OnboardingPage: React.FC = () => {
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#1A6B3C] focus:outline-none"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Profile Photo (Optional)
-                </label>
-                <label className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3.5 py-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
-                  <Upload className="w-4 h-4 text-[#1A6B3C]" />
-                  <span className="truncate">
-                    {photoFile ? photoFile.name : 'Upload farm or profile photo'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
-                  />
-                </label>
-              </div>
             </div>
           )}
 
@@ -410,6 +430,17 @@ export const OnboardingPage: React.FC = () => {
               </p>
             </div>
           )}
+
+          <ImageUploader
+            label="Profile Photo (Optional)"
+            maxFiles={1}
+            existingUrls={existingPhotoUrls}
+            onChangeExistingUrls={setExistingPhotoUrls}
+            pendingFiles={photoFiles}
+            onChangePendingFiles={setPhotoFiles}
+            uploading={saving}
+            uploadProgress={uploadProgress}
+          />
 
           <button
             type="submit"

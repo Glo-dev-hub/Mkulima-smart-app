@@ -13,22 +13,26 @@ import {
 } from 'chart.js';
 import { Bar, Doughnut, Line } from 'react-chartjs-2';
 import {
+  AlertCircle,
   BarChart3,
   BookOpen,
   Download,
+  Edit3,
   ExternalLink,
   FileText,
   Globe,
+  Image as ImageIcon,
   LineChart,
+  Lock,
   Megaphone,
   MessageSquare,
   Package,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Star,
   Trash2,
-  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -67,7 +71,19 @@ import {
   updateProduct,
   verifyExpertProfile,
 } from '../services/firestoreService';
-import { uploadImageToStorage } from '../services/storageService';
+import {
+  AdminMediaAsset,
+  AdminMediaAuditLog,
+  MediaUploadProgress,
+  confirmUploadedAssets,
+  deleteMediaByAssetIds,
+  deleteMediaByUrls,
+  formatBytesToMb,
+  listAdminMediaAssets,
+  rollbackUploadedAssets,
+  uploadImageToSupabase,
+  uploadMultipleImagesToSupabase,
+} from '../services/supabaseMediaService';
 import {
   ActivityLog,
   Announcement,
@@ -86,6 +102,7 @@ import {
   MEASUREMENT_UNITS,
   PRODUCE_CATEGORIES,
   Product,
+  ProductStatus,
   ReportItem,
   SiteFrontendConfig,
   UserAccount,
@@ -94,6 +111,17 @@ import { PRESET_PRODUCE_IMAGES } from '../utils/assets';
 import { downloadCsv, formatFirestoreDate, formatKsh, toJsDate } from '../utils/formatters';
 import { formatFriendlyError } from '../firebase/errors';
 import { FrontendPublisherTab } from '../components/admin/FrontendPublisherTab';
+import { ImageUploader } from '../components/ImageUploader';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { SafeImage } from '../components/SafeImage';
+
+type PendingConfirmAction =
+  | { kind: 'delete_product'; item: Product }
+  | { kind: 'delete_price'; item: MarketPrice }
+  | { kind: 'delete_article'; item: Article }
+  | { kind: 'delete_announcement'; item: Announcement }
+  | { kind: 'delete_media'; asset: AdminMediaAsset }
+  | { kind: 'purge_pending_media'; assetIds: string[] };
 
 ChartJS.register(
   CategoryScale,
@@ -127,6 +155,7 @@ export const AdminDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState('analytics');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [experts, setExperts] = useState<ExpertProfile[]>([]);
@@ -145,8 +174,25 @@ export const AdminDashboard: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [inspectedUser, setInspectedUser] = useState<UserAccount | null>(null);
 
-  // Admin Produce Post Form
+  // Enquiries oversight filter
+  const [enquiryStatusFilter, setEnquiryStatusFilter] = useState<'all' | Enquiry['status']>('all');
+
+  // Supabase Media Library state
+  const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
+  const [mediaAuditLogs, setMediaAuditLogs] = useState<AdminMediaAuditLog[]>([]);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [mediaCategoryFilter, setMediaCategoryFilter] = useState('all');
+  const [mediaStatusFilter, setMediaStatusFilter] = useState('all');
+  const [mediaSearch, setMediaSearch] = useState('');
+
+  // Confirm Dialog state
+  const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // Admin Produce Create/Edit Form
   const [showAdminProductForm, setShowAdminProductForm] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [admProdName, setAdmProdName] = useState('');
   const [admProdCat, setAdmProdCat] = useState(PRODUCE_CATEGORIES[0]);
   const [admProdQty, setAdmProdQty] = useState('');
@@ -155,10 +201,13 @@ export const AdminDashboard: React.FC = () => {
   const [admProdCounty, setAdmProdCounty] = useState('Nakuru');
   const [admProdLocation, setAdmProdLocation] = useState('');
   const [admProdDesc, setAdmProdDesc] = useState('');
+  const [admProdStatus, setAdmProdStatus] = useState<ProductStatus>('available');
   const [admProdImgPreset, setAdmProdImgPreset] = useState(PRESET_PRODUCE_IMAGES[0].url);
+  const [admProdExistingUrls, setAdmProdExistingUrls] = useState<string[]>([]);
   const [admProdFiles, setAdmProdFiles] = useState<File[]>([]);
   const [admProdFeatured, setAdmProdFeatured] = useState(true);
   const [savingAdmProd, setSavingAdmProd] = useState(false);
+  const [admProdUploadProgress, setAdmProdUploadProgress] = useState<MediaUploadProgress | null>(null);
 
   // Market Price Form
   const [editingPrice, setEditingPrice] = useState<MarketPrice | null>(null);
@@ -172,6 +221,7 @@ export const AdminDashboard: React.FC = () => {
   const [mpDate, setMpDate] = useState(new Date().toISOString().slice(0, 10));
   const [mpSource, setMpSource] = useState('Ministry / County Market Desk');
   const [mpVerified, setMpVerified] = useState(true);
+  const [mpIsDemo, setMpIsDemo] = useState(false);
   const [mpFeatured, setMpFeatured] = useState(true);
 
   // Content Article Form
@@ -184,6 +234,10 @@ export const AdminDashboard: React.FC = () => {
   const [artSymptoms, setArtSymptoms] = useState('');
   const [artPrevention, setArtPrevention] = useState('');
   const [artControl, setArtControl] = useState('');
+  const [artExistingImageUrls, setArtExistingImageUrls] = useState<string[]>([]);
+  const [artImageFiles, setArtImageFiles] = useState<File[]>([]);
+  const [savingArticle, setSavingArticle] = useState(false);
+  const [artUploadProgress, setArtUploadProgress] = useState<MediaUploadProgress | null>(null);
   const [artPublished, setArtPublished] = useState(true);
   const [artFeatured, setArtFeatured] = useState(true);
 
@@ -195,39 +249,72 @@ export const AdminDashboard: React.FC = () => {
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [u, ex, p, e, mp, ar, co, an, rp, logs, cfg] = await Promise.all([
-        listAllUsersAdmin().catch(() => []),
-        listAllExpertsAdmin().catch(() => []),
-        listAllProductsAdmin().catch(() => []),
-        listAllEnquiriesAdmin().catch(() => []),
-        listMarketPrices().catch(() => []),
-        listAllArticlesAdmin().catch(() => []),
-        listExpertConsultations().catch(() => []),
-        listAllAnnouncementsAdmin().catch(() => []),
-        listAllReportsAdmin().catch(() => []),
-        listActivityLogsAdmin().catch(() => []),
-        getSiteFrontendConfig().catch(() => DEFAULT_SITE_FRONTEND_CONFIG),
+      const results = await Promise.allSettled([
+        listAllUsersAdmin(),
+        listAllExpertsAdmin(),
+        listAllProductsAdmin(),
+        listAllEnquiriesAdmin(),
+        listMarketPrices(),
+        listAllArticlesAdmin(),
+        listExpertConsultations(),
+        listAllAnnouncementsAdmin(),
+        listAllReportsAdmin(),
+        listActivityLogsAdmin(),
+        getSiteFrontendConfig(),
       ]);
-      setUsers(u);
-      setExperts(ex);
-      setProducts(p);
-      setEnquiries(e);
-      setPrices(mp);
-      setArticles(ar);
-      setConsultations(co);
-      setAnnouncements(an);
-      setReports(rp);
-      setActivityLogs(logs);
-      setSiteConfig(cfg);
+
+      const [u, ex, p, e, mp, ar, co, an, rp, logs, cfg] = results;
+      setUsers(u.status === 'fulfilled' ? u.value : []);
+      setExperts(ex.status === 'fulfilled' ? ex.value : []);
+      setProducts(p.status === 'fulfilled' ? p.value : []);
+      setEnquiries(e.status === 'fulfilled' ? e.value : []);
+      setPrices(mp.status === 'fulfilled' ? mp.value : []);
+      setArticles(ar.status === 'fulfilled' ? ar.value : []);
+      setConsultations(co.status === 'fulfilled' ? co.value : []);
+      setAnnouncements(an.status === 'fulfilled' ? an.value : []);
+      setReports(rp.status === 'fulfilled' ? rp.value : []);
+      setActivityLogs(logs.status === 'fulfilled' ? logs.value : []);
+      setSiteConfig(cfg.status === 'fulfilled' ? cfg.value : DEFAULT_SITE_FRONTEND_CONFIG);
+
+      if (results.some((r) => r.status === 'rejected')) {
+        setLoadError('Some platform collections could not be loaded. Check permissions or network and retry.');
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const loadMediaLibrary = useCallback(async () => {
+    setMediaLoading(true);
+    setMediaError(null);
+    try {
+      const data = await listAdminMediaAssets({
+        category: mediaCategoryFilter,
+        status: mediaStatusFilter,
+        limit: 120,
+      });
+      setMediaAssets(data.assets || []);
+      setMediaAuditLogs(data.auditLogs || []);
+    } catch (err) {
+      setMediaAssets([]);
+      setMediaAuditLogs([]);
+      setMediaError(formatFriendlyError(err));
+    } finally {
+      setMediaLoading(false);
+    }
+  }, [mediaCategoryFilter, mediaStatusFilter]);
+
   useEffect(() => {
     void loadAdminData();
   }, [loadAdminData]);
+
+  useEffect(() => {
+    if (activeTab === 'media') {
+      void loadMediaLibrary();
+    }
+  }, [activeTab, loadMediaLibrary]);
 
   // --- Derived Real KPI Metrics ---
   const stats = useMemo(() => {
@@ -415,7 +502,43 @@ export const AdminDashboard: React.FC = () => {
     });
   }, [users, userSearch, roleFilter]);
 
-  const handleAdminCreateProduct = async (e: React.FormEvent) => {
+  const openNewAdminProduct = () => {
+    setEditingProduct(null);
+    setAdmProdName('');
+    setAdmProdCat(PRODUCE_CATEGORIES[0]);
+    setAdmProdQty('');
+    setAdmProdUnit(MEASUREMENT_UNITS[1]);
+    setAdmProdPrice('');
+    setAdmProdCounty('Nakuru');
+    setAdmProdLocation('');
+    setAdmProdDesc('');
+    setAdmProdStatus('available');
+    setAdmProdImgPreset(PRESET_PRODUCE_IMAGES[0].url);
+    setAdmProdExistingUrls([]);
+    setAdmProdFiles([]);
+    setAdmProdFeatured(true);
+    setShowAdminProductForm(true);
+  };
+
+  const openEditAdminProduct = (prod: Product) => {
+    setEditingProduct(prod);
+    setAdmProdName(prod.name);
+    setAdmProdCat(prod.category);
+    setAdmProdQty(String(prod.quantity));
+    setAdmProdUnit(prod.unit);
+    setAdmProdPrice(String(prod.priceKsh));
+    setAdmProdCounty(prod.county);
+    setAdmProdLocation(prod.location);
+    setAdmProdDesc(prod.description);
+    setAdmProdStatus(prod.status);
+    setAdmProdImgPreset('');
+    setAdmProdExistingUrls(prod.imageUrls || []);
+    setAdmProdFiles([]);
+    setAdmProdFeatured(Boolean(prod.featuredOnHome));
+    setShowAdminProductForm(true);
+  };
+
+  const handleAdminSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUser) return;
     const qty = Number(admProdQty);
@@ -425,42 +548,85 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     setSavingAdmProd(true);
+    setAdmProdUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
     try {
-      const imageUrls: string[] = [];
-      for (const file of admProdFiles.slice(0, 5)) {
-        const uploaded = await uploadImageToStorage('products', firebaseUser.uid, file);
-        imageUrls.push(uploaded);
-      }
-      if (imageUrls.length === 0 && admProdImgPreset) {
+      const uploaded = await uploadMultipleImagesToSupabase(
+        'product',
+        admProdFiles.slice(0, Math.max(0, 5 - admProdExistingUrls.length)),
+        setAdmProdUploadProgress,
+        { entityId: editingProduct?.id }
+      );
+      uploadedAssetIds.push(...uploaded.map((u) => u.assetId));
+      const imageUrls = [...admProdExistingUrls, ...uploaded.map((u) => u.canonicalUrl)].slice(0, 5);
+      if (!editingProduct && imageUrls.length === 0 && admProdImgPreset) {
         imageUrls.push(admProdImgPreset);
       }
-      await createProduct({
-        sellerId: firebaseUser.uid,
-        sellerName: userAccount?.fullName || firebaseUser.displayName || 'Mkulima Smart Admin',
-        name: admProdName.trim(),
-        category: admProdCat,
-        quantity: qty,
-        unit: admProdUnit,
-        priceKsh: price,
-        county: admProdCounty,
-        location: admProdLocation.trim() || admProdCounty,
-        description: admProdDesc.trim(),
-        imageUrls,
-        featuredOnHome: admProdFeatured,
-      });
+
+      let targetProductId = editingProduct?.id || '';
+      let replacedUrls: string[] = [];
+
+      if (editingProduct?.id) {
+        replacedUrls = (editingProduct.imageUrls || []).filter((url) => !imageUrls.includes(url));
+        await updateProduct(editingProduct.id, {
+          name: admProdName.trim(),
+          category: admProdCat,
+          quantity: qty,
+          unit: admProdUnit,
+          priceKsh: price,
+          county: admProdCounty,
+          location: admProdLocation.trim() || admProdCounty,
+          description: admProdDesc.trim(),
+          status: admProdStatus,
+          imageUrls,
+          featuredOnHome: admProdFeatured,
+        });
+        showToast('success', 'Produce listing updated');
+      } else {
+        targetProductId = await createProduct({
+          sellerId: firebaseUser.uid,
+          sellerName: userAccount?.fullName || firebaseUser.displayName || 'Mkulima Smart Admin',
+          name: admProdName.trim(),
+          category: admProdCat,
+          quantity: qty,
+          unit: admProdUnit,
+          priceKsh: price,
+          county: admProdCounty,
+          location: admProdLocation.trim() || admProdCounty,
+          description: admProdDesc.trim(),
+          imageUrls,
+          featuredOnHome: admProdFeatured,
+        });
+        showToast('success', 'Produce listing posted to marketplace');
+      }
+
+      if (targetProductId && (uploadedAssetIds.length > 0 || replacedUrls.length > 0)) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'product',
+          entityId: targetProductId,
+          replacedUrls,
+        });
+      }
+
+      setEditingProduct(null);
       setAdmProdName('');
       setAdmProdQty('');
       setAdmProdPrice('');
       setAdmProdLocation('');
       setAdmProdDesc('');
+      setAdmProdExistingUrls([]);
       setAdmProdFiles([]);
       setShowAdminProductForm(false);
-      showToast('success', 'Produce listing posted to marketplace');
       await loadAdminData();
     } catch (err) {
-      showToast('error', 'Could not post produce listing', formatFriendlyError(err));
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
+      showToast('error', 'Could not save produce listing', formatFriendlyError(err));
     } finally {
       setSavingAdmProd(false);
+      setAdmProdUploadProgress(null);
     }
   };
 
@@ -485,7 +651,7 @@ export const AdminDashboard: React.FC = () => {
           recordedDate: mpDate,
           source: mpSource.trim(),
           verified: mpVerified,
-          isDemo: false,
+          isDemo: mpIsDemo,
           featuredOnHome: mpFeatured,
         });
         showToast('success', 'Market price record updated');
@@ -501,7 +667,7 @@ export const AdminDashboard: React.FC = () => {
           recordedDate: mpDate,
           source: mpSource.trim(),
           verified: mpVerified,
-          isDemo: false,
+          isDemo: mpIsDemo,
           featuredOnHome: mpFeatured,
           createdBy: firebaseUser.uid,
         });
@@ -512,9 +678,62 @@ export const AdminDashboard: React.FC = () => {
       setMpMarket('');
       setMpPrice('');
       setMpPrevPrice('');
+      setMpIsDemo(false);
       await loadAdminData();
     } catch (err) {
       showToast('error', 'Price save failed', formatFriendlyError(err));
+    }
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!confirmAction) return;
+    setConfirmBusy(true);
+    try {
+      if (confirmAction.kind === 'delete_product') {
+        const { item } = confirmAction;
+        if (item.id) {
+          const urlsToDelete = item.imageUrls || [];
+          await deleteProduct(item.id);
+          await deleteMediaByUrls(urlsToDelete);
+          showToast('success', 'Listing permanently deleted');
+          await loadAdminData();
+        }
+      } else if (confirmAction.kind === 'delete_price') {
+        if (confirmAction.item.id) {
+          await deleteMarketPrice(confirmAction.item.id);
+          showToast('success', 'Price record deleted');
+          await loadAdminData();
+        }
+      } else if (confirmAction.kind === 'delete_article') {
+        const { item } = confirmAction;
+        if (item.id) {
+          const urlsToDelete = item.imageUrl ? [item.imageUrl] : [];
+          await deleteArticle(item.id);
+          await deleteMediaByUrls(urlsToDelete);
+          showToast('success', 'Article deleted');
+          await loadAdminData();
+        }
+      } else if (confirmAction.kind === 'delete_announcement') {
+        if (confirmAction.item.id) {
+          await deleteAnnouncement(confirmAction.item.id);
+          showToast('success', 'Announcement deleted');
+          await loadAdminData();
+        }
+      } else if (confirmAction.kind === 'delete_media') {
+        await deleteMediaByAssetIds([confirmAction.asset.id]);
+        showToast('success', 'Media asset deleted from Supabase');
+        await loadMediaLibrary();
+      } else if (confirmAction.kind === 'purge_pending_media') {
+        const batch = confirmAction.assetIds.slice(0, 25);
+        await deleteMediaByAssetIds(batch);
+        showToast('success', `Removed ${batch.length} pending media asset(s)`);
+        await loadMediaLibrary();
+      }
+    } catch (err) {
+      showToast('error', 'Action failed', formatFriendlyError(err));
+    } finally {
+      setConfirmBusy(false);
+      setConfirmAction(null);
     }
   };
 
@@ -525,9 +744,38 @@ export const AdminDashboard: React.FC = () => {
       showToast('error', 'Provide a title (5+ chars), summary (10+ chars), and article body (30+ chars)');
       return;
     }
+    setSavingArticle(true);
+    setArtUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
+    const previousArticleImage = editingArticle?.imageUrl || '';
     try {
+      let nextImageUrl = artExistingImageUrls[0] || '';
+      if (artImageFiles.length > 0) {
+        const file = artImageFiles[0];
+        const uploaded = await uploadImageToSupabase(
+          'article',
+          file,
+          (percent) =>
+            setArtUploadProgress({
+              fileIndex: 0,
+              totalFiles: 1,
+              fileName: file.name,
+              percent,
+            }),
+          { entityId: editingArticle?.id }
+        );
+        nextImageUrl = uploaded.canonicalUrl;
+        uploadedAssetIds.push(uploaded.assetId);
+      }
+
       const readTime = Math.max(2, Math.round(artContent.trim().split(/\s+/).length / 150));
+      let targetArticleId = editingArticle?.id || '';
+      let replacedUrls: string[] = [];
+
       if (editingArticle?.id) {
+        if (previousArticleImage && previousArticleImage !== nextImageUrl) {
+          replacedUrls = [previousArticleImage];
+        }
         await updateArticle(editingArticle.id, {
           title: artTitle.trim(),
           section: artSection,
@@ -537,13 +785,14 @@ export const AdminDashboard: React.FC = () => {
           symptoms: artSymptoms.trim() || undefined,
           prevention: artPrevention.trim() || undefined,
           control: artControl.trim() || undefined,
+          imageUrl: nextImageUrl,
           published: artPublished,
           featuredOnHome: artFeatured,
           readTimeMinutes: readTime,
         });
         showToast('success', 'Article updated');
       } else {
-        await createArticle({
+        targetArticleId = await createArticle({
           title: artTitle.trim(),
           section: artSection,
           topic: artTopic.trim(),
@@ -552,6 +801,7 @@ export const AdminDashboard: React.FC = () => {
           symptoms: artSymptoms.trim() || undefined,
           prevention: artPrevention.trim() || undefined,
           control: artControl.trim() || undefined,
+          imageUrl: nextImageUrl || undefined,
           authorId: firebaseUser.uid,
           authorName: userAccount?.fullName || 'Mkulima Smart Admin',
           published: artPublished,
@@ -560,6 +810,16 @@ export const AdminDashboard: React.FC = () => {
         });
         showToast('success', artPublished ? 'Article published' : 'Article saved as draft');
       }
+
+      if (targetArticleId && (uploadedAssetIds.length > 0 || replacedUrls.length > 0)) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'article',
+          entityId: targetArticleId,
+          replacedUrls,
+        });
+      }
+
       setEditingArticle(null);
       setArtTitle('');
       setArtTopic('');
@@ -568,9 +828,17 @@ export const AdminDashboard: React.FC = () => {
       setArtSymptoms('');
       setArtPrevention('');
       setArtControl('');
+      setArtExistingImageUrls([]);
+      setArtImageFiles([]);
       await loadAdminData();
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Article save failed', formatFriendlyError(err));
+    } finally {
+      setSavingArticle(false);
+      setArtUploadProgress(null);
     }
   };
 
@@ -684,6 +952,12 @@ export const AdminDashboard: React.FC = () => {
       icon: <Package className="w-4 h-4" />,
       badge: reports.filter((r) => r.status === 'open').length,
     },
+    {
+      id: 'media',
+      label: 'Media Library',
+      icon: <ImageIcon className="w-4 h-4" />,
+      badge: mediaAssets.length > 0 ? mediaAssets.length : undefined,
+    },
     { id: 'prices', label: 'Market Prices', icon: <LineChart className="w-4 h-4" /> },
     { id: 'content', label: 'Knowledge & News', icon: <BookOpen className="w-4 h-4" /> },
     {
@@ -697,6 +971,33 @@ export const AdminDashboard: React.FC = () => {
 
   const verifiedExpertsList = experts.filter((e) => e.verified);
 
+  const filteredEnquiries = useMemo(() => {
+    if (enquiryStatusFilter === 'all') return enquiries;
+    return enquiries.filter((e) => e.status === enquiryStatusFilter);
+  }, [enquiries, enquiryStatusFilter]);
+
+  const filteredMediaAssets = useMemo(() => {
+    const q = mediaSearch.trim().toLowerCase();
+    return mediaAssets.filter((asset) => {
+      if (!q) return true;
+      return (
+        (asset.original_filename || '').toLowerCase().includes(q) ||
+        asset.storage_path.toLowerCase().includes(q) ||
+        asset.owner_uid.toLowerCase().includes(q) ||
+        (asset.entity_id || '').toLowerCase().includes(q)
+      );
+    });
+  }, [mediaAssets, mediaSearch]);
+
+  const mediaStats = useMemo(() => {
+    const active = mediaAssets.filter((a) => a.status === 'active').length;
+    const pending = mediaAssets.filter((a) => a.status === 'pending').length;
+    const replaced = mediaAssets.filter((a) => a.status === 'replaced').length;
+    const totalBytes = mediaAssets.reduce((acc, a) => acc + (Number(a.size_bytes) || 0), 0);
+    const pendingIds = mediaAssets.filter((a) => a.status === 'pending').map((a) => a.id);
+    return { active, pending, replaced, totalBytes, pendingIds };
+  }, [mediaAssets]);
+
   return (
     <DashboardLayout
       title="Administrator Console"
@@ -705,6 +1006,23 @@ export const AdminDashboard: React.FC = () => {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
     >
+      {loadError && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAdminData()}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0E3A26] hover:underline"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
       {activeTab === 'analytics' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -948,12 +1266,16 @@ export const AdminDashboard: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         if (!firebaseUser) return;
-                        await verifyExpertProfile(ex.uid, !ex.verified, firebaseUser.uid);
-                        showToast(
-                          'success',
-                          ex.verified ? 'Expert verification revoked' : 'Expert verified'
-                        );
-                        await loadAdminData();
+                        try {
+                          await verifyExpertProfile(ex.uid, !ex.verified, firebaseUser.uid);
+                          showToast(
+                            'success',
+                            ex.verified ? 'Expert verification revoked' : 'Expert verified'
+                          );
+                          await loadAdminData();
+                        } catch (err) {
+                          showToast('error', 'Verification update failed', formatFriendlyError(err));
+                        }
                       }}
                       className={`rounded-lg px-3 py-1.5 font-semibold ${
                         ex.verified
@@ -1014,10 +1336,14 @@ export const AdminDashboard: React.FC = () => {
                           type="button"
                           onClick={async () => {
                             if (!firebaseUser) return;
-                            const next = u.status === 'active' ? 'suspended' : 'active';
-                            await toggleUserAccountStatus(u.uid, next, firebaseUser.uid);
-                            showToast('success', `User ${next}`);
-                            await loadAdminData();
+                            try {
+                              const next = u.status === 'active' ? 'suspended' : 'active';
+                              await toggleUserAccountStatus(u.uid, next, firebaseUser.uid);
+                              showToast('success', `User ${next}`);
+                              await loadAdminData();
+                            } catch (err) {
+                              showToast('error', 'Account status update failed', formatFriendlyError(err));
+                            }
                           }}
                           className={`rounded px-2.5 py-1 text-xs font-semibold ${
                             u.status === 'active'
@@ -1055,7 +1381,14 @@ export const AdminDashboard: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => setShowAdminProductForm((v) => !v)}
+              onClick={() => {
+                if (showAdminProductForm) {
+                  setShowAdminProductForm(false);
+                  setEditingProduct(null);
+                } else {
+                  openNewAdminProduct();
+                }
+              }}
               className="inline-flex items-center gap-2 rounded-lg bg-[#0E3A26] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C]"
             >
               <Plus className="w-4 h-4" />
@@ -1065,10 +1398,24 @@ export const AdminDashboard: React.FC = () => {
 
           {showAdminProductForm && (
             <form
-              onSubmit={(e) => void handleAdminCreateProduct(e)}
+              onSubmit={(e) => void handleAdminSaveProduct(e)}
               className="rounded-xl bg-white border border-[#dce4de] p-6 space-y-4"
             >
-              <h3 className="text-base font-bold text-[#17201b]">Post Produce Listing to Frontend</h3>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-[#17201b]">
+                  {editingProduct ? `Edit Listing: ${editingProduct.name}` : 'Post Produce Listing to Frontend'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAdminProductForm(false);
+                    setEditingProduct(null);
+                  }}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  Cancel
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1164,41 +1511,52 @@ export const AdminDashboard: React.FC = () => {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Cover Photo Preset
-                  </label>
-                  <select
-                    value={admProdImgPreset}
-                    onChange={(e) => setAdmProdImgPreset(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-                  >
-                    {PRESET_PRODUCE_IMAGES.map((img) => (
-                      <option key={img.url} value={img.url}>
-                        {img.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Or Upload Custom Photos
-                  </label>
-                  <label className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
-                    <Upload className="w-4 h-4 text-[#1A6B3C]" />
-                    <span className="truncate">
-                      {admProdFiles.length > 0 ? `${admProdFiles.length} chosen` : 'Choose photos'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => setAdmProdFiles(Array.from(e.target.files || []).slice(0, 5))}
-                    />
-                  </label>
-                </div>
+                {editingProduct ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Listing Status
+                    </label>
+                    <select
+                      value={admProdStatus}
+                      onChange={(e) => setAdmProdStatus(e.target.value as ProductStatus)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="available">Available</option>
+                      <option value="reserved">Reserved</option>
+                      <option value="sold">Sold</option>
+                      <option value="removed">Removed</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Fallback Cover Preset
+                    </label>
+                    <select
+                      value={admProdImgPreset}
+                      onChange={(e) => setAdmProdImgPreset(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">None (use uploaded photos only)</option>
+                      {PRESET_PRODUCE_IMAGES.map((img) => (
+                        <option key={img.url} value={img.url}>
+                          {img.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
+              <ImageUploader
+                label="Produce Photos (Up to 5)"
+                maxFiles={5}
+                existingUrls={admProdExistingUrls}
+                onChangeExistingUrls={setAdmProdExistingUrls}
+                pendingFiles={admProdFiles}
+                onChangePendingFiles={setAdmProdFiles}
+                uploading={savingAdmProd}
+                uploadProgress={admProdUploadProgress}
+              />
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Description (10+ characters) *
@@ -1225,7 +1583,11 @@ export const AdminDashboard: React.FC = () => {
                   disabled={savingAdmProd}
                   className="rounded-lg bg-[#0E3A26] px-5 py-2 text-sm font-semibold text-white hover:bg-[#1A6B3C] disabled:opacity-60"
                 >
-                  {savingAdmProd ? 'Publishing...' : 'Publish Listing'}
+                  {savingAdmProd
+                    ? 'Saving...'
+                    : editingProduct
+                    ? 'Save Listing Changes'
+                    : 'Publish Listing'}
                 </button>
               </div>
             </form>
@@ -1250,9 +1612,13 @@ export const AdminDashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        await resolveReport(r.id!, 'resolved');
-                        showToast('success', 'Report resolved');
-                        await loadAdminData();
+                        try {
+                          await resolveReport(r.id!, 'resolved');
+                          showToast('success', 'Report resolved');
+                          await loadAdminData();
+                        } catch (err) {
+                          showToast('error', 'Could not resolve report', formatFriendlyError(err));
+                        }
                       }}
                       className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700"
                     >
@@ -1296,12 +1662,16 @@ export const AdminDashboard: React.FC = () => {
                         type="button"
                         onClick={async () => {
                           if (!p.id) return;
-                          await updateProduct(p.id, { featuredOnHome: !p.featuredOnHome });
-                          showToast(
-                            'success',
-                            !p.featuredOnHome ? 'Pinned to Homepage' : 'Removed from Homepage pin'
-                          );
-                          await loadAdminData();
+                          try {
+                            await updateProduct(p.id, { featuredOnHome: !p.featuredOnHome });
+                            showToast(
+                              'success',
+                              !p.featuredOnHome ? 'Pinned to Homepage' : 'Removed from Homepage pin'
+                            );
+                            await loadAdminData();
+                          } catch (err) {
+                            showToast('error', 'Update failed', formatFriendlyError(err));
+                          }
                         }}
                         className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold ${
                           p.featuredOnHome
@@ -1315,14 +1685,26 @@ export const AdminDashboard: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-xs capitalize font-semibold">{p.status}</td>
                     <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEditAdminProduct(p)}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        Edit
+                      </button>
                       {p.status !== 'removed' ? (
                         <button
                           type="button"
                           onClick={async () => {
                             if (!p.id || !firebaseUser) return;
-                            await adminSetProductStatus(p.id, 'removed', firebaseUser.uid);
-                            showToast('success', 'Listing removed from public marketplace');
-                            await loadAdminData();
+                            try {
+                              await adminSetProductStatus(p.id, 'removed', firebaseUser.uid);
+                              showToast('success', 'Listing removed from public marketplace');
+                              await loadAdminData();
+                            } catch (err) {
+                              showToast('error', 'Action failed', formatFriendlyError(err));
+                            }
                           }}
                           className="rounded border border-amber-300 px-2.5 py-1 text-xs font-medium text-amber-900"
                         >
@@ -1333,9 +1715,13 @@ export const AdminDashboard: React.FC = () => {
                           type="button"
                           onClick={async () => {
                             if (!p.id || !firebaseUser) return;
-                            await adminSetProductStatus(p.id, 'available', firebaseUser.uid);
-                            showToast('success', 'Listing restored');
-                            await loadAdminData();
+                            try {
+                              await adminSetProductStatus(p.id, 'available', firebaseUser.uid);
+                              showToast('success', 'Listing restored');
+                              await loadAdminData();
+                            } catch (err) {
+                              showToast('error', 'Restore failed', formatFriendlyError(err));
+                            }
                           }}
                           className="rounded border border-emerald-300 px-2.5 py-1 text-xs font-medium text-emerald-900"
                         >
@@ -1344,13 +1730,8 @@ export const AdminDashboard: React.FC = () => {
                       )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (!p.id) return;
-                          await deleteProduct(p.id);
-                          showToast('success', 'Listing permanently deleted');
-                          await loadAdminData();
-                        }}
-                        className="rounded border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700"
+                        onClick={() => setConfirmAction({ kind: 'delete_product', item: p })}
+                        className="rounded border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                       >
                         Delete
                       </button>
@@ -1366,6 +1747,301 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Buyer Enquiries Oversight */}
+          <div className="rounded-xl bg-white border border-[#dce4de] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#17201b]">
+                  Marketplace Purchase Enquiries ({filteredEnquiries.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Read-only oversight of buyer-to-farmer produce enquiries and seller responses.
+                </p>
+              </div>
+              <select
+                aria-label="Filter enquiries by status"
+                value={enquiryStatusFilter}
+                onChange={(e) =>
+                  setEnquiryStatusFilter(e.target.value as 'all' | Enquiry['status'])
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              >
+                <option value="all">All Statuses</option>
+                <option value="pending">Pending</option>
+                <option value="responded">Responded</option>
+                <option value="closed">Closed</option>
+              </select>
+            </div>
+            {filteredEnquiries.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                No purchase enquiries match this status filter.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2.5 px-3">Produce</th>
+                      <th className="py-2.5 px-3">Buyer</th>
+                      <th className="py-2.5 px-3">Seller</th>
+                      <th className="py-2.5 px-3">Requested Qty</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredEnquiries.slice(0, 30).map((enq) => (
+                      <tr key={enq.id}>
+                        <td className="py-2.5 px-3 font-semibold text-[#17201b]">
+                          {enq.productName}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {enq.buyerName}
+                          <span className="block text-[11px] text-slate-400">
+                            {enq.buyerContact}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">{enq.sellerName}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{enq.requestedQuantity}</td>
+                        <td className="py-2.5 px-3 capitalize font-semibold text-[#0E3A26]">
+                          {enq.status}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-tabular text-slate-500">
+                          {formatFirestoreDate(enq.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'media' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-[#17201b]">
+                Supabase Media Library &amp; Audit
+              </h2>
+              <p className="text-xs text-slate-600">
+                Inspect uploaded produce, profile, article, and consultation photos across Supabase
+                buckets, check storage footprint, and delete orphaned or unwanted files.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {mediaStats.pendingIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmAction({
+                      kind: 'purge_pending_media',
+                      assetIds: mediaStats.pendingIds,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Purge Pending ({Math.min(25, mediaStats.pendingIds.length)})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadMediaLibrary()}
+                disabled={mediaLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E3A26] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C] disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${mediaLoading ? 'animate-spin' : ''}`} />
+                Refresh Media
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="rounded-xl bg-white border border-[#dce4de] p-4">
+              <div className="text-xs text-slate-500">Loaded Assets</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-bold text-[#0E3A26]">
+                {mediaLoading ? '—' : mediaAssets.length}
+              </div>
+            </div>
+            <div className="rounded-xl bg-white border border-[#dce4de] p-4">
+              <div className="text-xs text-slate-500">Active Linked</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-bold text-emerald-800">
+                {mediaLoading ? '—' : mediaStats.active}
+              </div>
+            </div>
+            <div className="rounded-xl bg-white border border-[#dce4de] p-4">
+              <div className="text-xs text-slate-500">Pending / Replaced</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-bold text-amber-800">
+                {mediaLoading ? '—' : `${mediaStats.pending} / ${mediaStats.replaced}`}
+              </div>
+            </div>
+            <div className="rounded-xl bg-white border border-[#dce4de] p-4">
+              <div className="text-xs text-slate-500">Storage Volume</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-bold text-[#17201b]">
+                {mediaLoading ? '—' : formatBytesToMb(mediaStats.totalBytes)}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white border border-[#dce4de] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="search"
+                value={mediaSearch}
+                onChange={(e) => setMediaSearch(e.target.value)}
+                placeholder="Filter by filename, owner UID, entity..."
+                className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs"
+              />
+            </div>
+            <select
+              aria-label="Filter media by category"
+              value={mediaCategoryFilter}
+              onChange={(e) => setMediaCategoryFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            >
+              <option value="all">All Categories</option>
+              <option value="product">Marketplace Produce</option>
+              <option value="article">Knowledge Guides</option>
+              <option value="profile">User Profiles</option>
+              <option value="consultation">Private Consultations</option>
+            </select>
+            <select
+              aria-label="Filter media by status"
+              value={mediaStatusFilter}
+              onChange={(e) => setMediaStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            >
+              <option value="all">All Non-Deleted Statuses</option>
+              <option value="active">Active</option>
+              <option value="pending">Pending</option>
+              <option value="replaced">Replaced</option>
+            </select>
+          </div>
+
+          {mediaError ? (
+            <div className="rounded-xl bg-white border border-red-200 p-6 text-center space-y-2">
+              <AlertCircle className="w-8 h-8 text-red-600 mx-auto" />
+              <div className="text-sm font-bold text-[#17201b]">Could Not Load Supabase Media</div>
+              <p className="text-xs text-slate-600 max-w-lg mx-auto">{mediaError}</p>
+            </div>
+          ) : mediaLoading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-56 rounded-xl bg-white border border-[#dce4de] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : filteredMediaAssets.length === 0 ? (
+            <div className="rounded-xl bg-white border border-[#dce4de] p-10 text-center text-xs text-slate-500">
+              No Supabase media assets match your current filters.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {filteredMediaAssets.map((asset) => {
+                const isPrivate = asset.bucket_id === 'mkulima-private-media';
+                const previewSrc = asset.previewUrl || asset.public_url || '';
+                return (
+                  <div
+                    key={asset.id}
+                    className="rounded-xl bg-white border border-[#dce4de] overflow-hidden flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="relative aspect-[4/3] bg-slate-100 border-b border-[#dce4de]">
+                        {previewSrc ? (
+                          <SafeImage
+                            src={previewSrc}
+                            alt={asset.original_filename || asset.storage_path}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                            No preview
+                          </div>
+                        )}
+                        {isPrivate && (
+                          <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded bg-slate-900/80 px-2 py-0.5 text-[10px] font-semibold text-white">
+                            <Lock className="w-3 h-3" />
+                            Private
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3.5 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold capitalize text-[#1A6B3C]">
+                            {asset.media_category}
+                          </span>
+                          <span
+                            className={`font-semibold capitalize ${
+                              asset.status === 'active'
+                                ? 'text-emerald-800'
+                                : asset.status === 'pending'
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {asset.status}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-[#17201b] truncate">
+                          {asset.original_filename || asset.storage_path.split('/').pop()}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          Owner: {asset.owner_uid}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono-tabular">
+                          {formatBytesToMb(asset.size_bytes)} · {asset.mime_type}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                      <span className="text-[11px] text-slate-400 truncate max-w-[140px]">
+                        {asset.entity_id ? `${asset.entity_type}: ${asset.entity_id}` : 'Unlinked'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction({ kind: 'delete_media', asset })}
+                        className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {mediaAuditLogs.length > 0 && (
+            <div className="rounded-xl bg-white border border-[#dce4de] p-5">
+              <h3 className="text-sm font-bold text-[#17201b] mb-3">
+                Recent Supabase Media Audit Logs
+              </h3>
+              <div className="divide-y divide-slate-100 text-xs">
+                {mediaAuditLogs.slice(0, 20).map((log, idx) => (
+                  <div key={log.id ?? idx} className="py-2 flex flex-wrap justify-between gap-2">
+                    <span>
+                      <strong className="text-[#0E3A26]">{log.action}</strong>{' '}
+                      <span className="text-slate-500">· Actor: {log.actor_uid}</span>
+                      {log.asset_id && (
+                        <span className="text-slate-400"> · Asset: {log.asset_id}</span>
+                      )}
+                    </span>
+                    <span className="font-mono-tabular text-slate-400">
+                      {log.created_at ? new Date(log.created_at).toLocaleString('en-KE') : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1485,7 +2161,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Source *</label>
                 <input
@@ -1503,6 +2179,14 @@ export const AdminDashboard: React.FC = () => {
                   onChange={(e) => setMpVerified(e.target.checked)}
                 />
                 Mark as Verified Official Price
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm font-medium text-amber-800 mt-4">
+                <input
+                  type="checkbox"
+                  checked={mpIsDemo}
+                  onChange={(e) => setMpIsDemo(e.target.checked)}
+                />
+                Label as Sample / Demo Data
               </label>
               <label className="inline-flex items-center gap-2 text-sm font-medium text-[#0E3A26] mt-4">
                 <input
@@ -1525,7 +2209,10 @@ export const AdminDashboard: React.FC = () => {
               {editingPrice && (
                 <button
                   type="button"
-                  onClick={() => setEditingPrice(null)}
+                  onClick={() => {
+                    setEditingPrice(null);
+                    setMpIsDemo(false);
+                  }}
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
                 >
                   Cancel
@@ -1552,6 +2239,11 @@ export const AdminDashboard: React.FC = () => {
                     <td className="py-3 px-4 font-semibold">
                       {m.commodity}{' '}
                       <span className="text-xs font-normal text-slate-500">({m.unit})</span>
+                      {m.isDemo && (
+                        <span className="ml-2 text-[10px] font-semibold uppercase text-amber-800 border border-amber-300 bg-amber-50 px-1.5 py-0.5 rounded">
+                          Sample / Demo
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600">
                       {m.marketLocation}, {m.county}
@@ -1564,12 +2256,16 @@ export const AdminDashboard: React.FC = () => {
                         type="button"
                         onClick={async () => {
                           if (!m.id) return;
-                          await updateMarketPrice(m.id, { featuredOnHome: !m.featuredOnHome });
-                          showToast(
-                            'success',
-                            !m.featuredOnHome ? 'Pinned to Homepage' : 'Unpinned from Homepage'
-                          );
-                          await loadAdminData();
+                          try {
+                            await updateMarketPrice(m.id, { featuredOnHome: !m.featuredOnHome });
+                            showToast(
+                              'success',
+                              !m.featuredOnHome ? 'Pinned to Homepage' : 'Unpinned from Homepage'
+                            );
+                            await loadAdminData();
+                          } catch (err) {
+                            showToast('error', 'Update failed', formatFriendlyError(err));
+                          }
                         }}
                         className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold ${
                           m.featuredOnHome
@@ -1603,6 +2299,7 @@ export const AdminDashboard: React.FC = () => {
                           setMpDate(m.recordedDate);
                           setMpSource(m.source);
                           setMpVerified(m.verified);
+                          setMpIsDemo(Boolean(m.isDemo));
                           setMpFeatured(Boolean(m.featuredOnHome));
                         }}
                         className="rounded border border-slate-300 px-2.5 py-1 text-xs"
@@ -1611,13 +2308,8 @@ export const AdminDashboard: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (!m.id) return;
-                          await deleteMarketPrice(m.id);
-                          showToast('success', 'Price record deleted');
-                          await loadAdminData();
-                        }}
-                        className="rounded border border-red-200 px-2.5 py-1 text-xs text-red-700"
+                        onClick={() => setConfirmAction({ kind: 'delete_price', item: m })}
+                        className="rounded border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
                       >
                         Delete
                       </button>
@@ -1733,6 +2425,16 @@ export const AdminDashboard: React.FC = () => {
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
+              <ImageUploader
+                label="Article Cover Image (Optional)"
+                maxFiles={1}
+                existingUrls={artExistingImageUrls}
+                onChangeExistingUrls={setArtExistingImageUrls}
+                pendingFiles={artImageFiles}
+                onChangePendingFiles={setArtImageFiles}
+                uploading={savingArticle}
+                uploadProgress={artUploadProgress}
+              />
               <div className="flex flex-wrap gap-6">
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
                   <input
@@ -1754,14 +2456,30 @@ export const AdminDashboard: React.FC = () => {
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#0E3A26] px-5 py-2 text-sm font-semibold text-white"
+                  disabled={savingArticle}
+                  className="rounded-lg bg-[#0E3A26] px-5 py-2 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  {editingArticle ? 'Save Article' : 'Publish Article'}
+                  {savingArticle
+                    ? 'Saving...'
+                    : editingArticle
+                    ? 'Save Article'
+                    : 'Publish Article'}
                 </button>
                 {editingArticle && (
                   <button
                     type="button"
-                    onClick={() => setEditingArticle(null)}
+                    onClick={() => {
+                      setEditingArticle(null);
+                      setArtTitle('');
+                      setArtTopic('');
+                      setArtSummary('');
+                      setArtContent('');
+                      setArtSymptoms('');
+                      setArtPrevention('');
+                      setArtControl('');
+                      setArtExistingImageUrls([]);
+                      setArtImageFiles([]);
+                    }}
                     className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
                   >
                     Cancel
@@ -1793,12 +2511,16 @@ export const AdminDashboard: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         if (!a.id) return;
-                        await updateArticle(a.id, { featuredOnHome: !a.featuredOnHome });
-                        showToast(
-                          'success',
-                          !a.featuredOnHome ? 'Pinned to Homepage' : 'Unpinned from Homepage'
-                        );
-                        await loadAdminData();
+                        try {
+                          await updateArticle(a.id, { featuredOnHome: !a.featuredOnHome });
+                          showToast(
+                            'success',
+                            !a.featuredOnHome ? 'Pinned to Homepage' : 'Unpinned from Homepage'
+                          );
+                          await loadAdminData();
+                        } catch (err) {
+                          showToast('error', 'Update failed', formatFriendlyError(err));
+                        }
                       }}
                       className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
                         a.featuredOnHome
@@ -1813,9 +2535,13 @@ export const AdminDashboard: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         if (!a.id) return;
-                        await updateArticle(a.id, { published: !a.published });
-                        showToast('success', a.published ? 'Moved to Draft' : 'Published Live');
-                        await loadAdminData();
+                        try {
+                          await updateArticle(a.id, { published: !a.published });
+                          showToast('success', a.published ? 'Moved to Draft' : 'Published Live');
+                          await loadAdminData();
+                        } catch (err) {
+                          showToast('error', 'Update failed', formatFriendlyError(err));
+                        }
                       }}
                       className="rounded border border-slate-300 px-2.5 py-1 text-xs"
                     >
@@ -1833,6 +2559,8 @@ export const AdminDashboard: React.FC = () => {
                         setArtSymptoms(a.symptoms || '');
                         setArtPrevention(a.prevention || '');
                         setArtControl(a.control || '');
+                        setArtExistingImageUrls(a.imageUrl ? [a.imageUrl] : []);
+                        setArtImageFiles([]);
                         setArtPublished(a.published);
                         setArtFeatured(Boolean(a.featuredOnHome));
                       }}
@@ -1842,13 +2570,8 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!a.id) return;
-                        await deleteArticle(a.id);
-                        showToast('success', 'Article deleted');
-                        await loadAdminData();
-                      }}
-                      className="rounded border border-red-200 px-2.5 py-1 text-xs text-red-700"
+                      onClick={() => setConfirmAction({ kind: 'delete_article', item: a })}
+                      className="rounded border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
                     >
                       Delete
                     </button>
@@ -1941,8 +2664,12 @@ export const AdminDashboard: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         if (!an.id) return;
-                        await updateAnnouncement(an.id, { featuredOnHome: !an.featuredOnHome });
-                        await loadAdminData();
+                        try {
+                          await updateAnnouncement(an.id, { featuredOnHome: !an.featuredOnHome });
+                          await loadAdminData();
+                        } catch (err) {
+                          showToast('error', 'Update failed', formatFriendlyError(err));
+                        }
                       }}
                       className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold ${
                         an.featuredOnHome
@@ -1957,8 +2684,12 @@ export const AdminDashboard: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         if (!an.id) return;
-                        await updateAnnouncement(an.id, { active: !an.active });
-                        await loadAdminData();
+                        try {
+                          await updateAnnouncement(an.id, { active: !an.active });
+                          await loadAdminData();
+                        } catch (err) {
+                          showToast('error', 'Update failed', formatFriendlyError(err));
+                        }
                       }}
                       className="rounded border border-slate-300 px-2.5 py-1 text-xs"
                     >
@@ -1966,12 +2697,9 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!an.id) return;
-                        await deleteAnnouncement(an.id);
-                        await loadAdminData();
-                      }}
-                      className="rounded border border-red-200 px-2 py-1 text-xs text-red-700"
+                      onClick={() => setConfirmAction({ kind: 'delete_announcement', item: an })}
+                      aria-label={`Delete announcement ${an.title}`}
+                      className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -2009,19 +2737,23 @@ export const AdminDashboard: React.FC = () => {
                     value={c.assignedExpertId || ''}
                     onChange={async (e) => {
                       if (!c.id) return;
-                      const exp = verifiedExpertsList.find((x) => x.uid === e.target.value);
-                      await updateConsultationStatus(
-                        c.id,
-                        {
-                          status: exp ? 'Assigned' : c.status,
-                          assignedExpertId: exp?.uid || undefined,
-                          assignedExpertName: exp?.fullName || undefined,
-                        },
-                        c.farmerId,
-                        c.title
-                      );
-                      showToast('success', 'Consultation assignment updated');
-                      await loadAdminData();
+                      try {
+                        const exp = verifiedExpertsList.find((x) => x.uid === e.target.value);
+                        await updateConsultationStatus(
+                          c.id,
+                          {
+                            status: exp ? 'Assigned' : c.status,
+                            assignedExpertId: exp?.uid || undefined,
+                            assignedExpertName: exp?.fullName || undefined,
+                          },
+                          c.farmerId,
+                          c.title
+                        );
+                        showToast('success', 'Consultation assignment updated');
+                        await loadAdminData();
+                      } catch (err) {
+                        showToast('error', 'Assignment failed', formatFriendlyError(err));
+                      }
                     }}
                     className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
                   >
@@ -2038,14 +2770,18 @@ export const AdminDashboard: React.FC = () => {
                     value={c.status}
                     onChange={async (e) => {
                       if (!c.id) return;
-                      await updateConsultationStatus(
-                        c.id,
-                        { status: e.target.value as ConsultationStatus },
-                        c.farmerId,
-                        c.title
-                      );
-                      showToast('success', 'Consultation status updated');
-                      await loadAdminData();
+                      try {
+                        await updateConsultationStatus(
+                          c.id,
+                          { status: e.target.value as ConsultationStatus },
+                          c.farmerId,
+                          c.title
+                        );
+                        showToast('success', 'Consultation status updated');
+                        await loadAdminData();
+                      } catch (err) {
+                        showToast('error', 'Status update failed', formatFriendlyError(err));
+                      }
                     }}
                     className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
                   >
@@ -2188,6 +2924,41 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.kind === 'delete_product'
+            ? 'Delete Produce Listing?'
+            : confirmAction?.kind === 'delete_price'
+            ? 'Delete Market Price Record?'
+            : confirmAction?.kind === 'delete_article'
+            ? 'Delete Knowledge Guide?'
+            : confirmAction?.kind === 'delete_announcement'
+            ? 'Delete Announcement?'
+            : confirmAction?.kind === 'delete_media'
+            ? 'Delete Media Asset?'
+            : 'Purge Pending Media Uploads?'
+        }
+        message={
+          confirmAction?.kind === 'delete_product'
+            ? `Permanently delete "${confirmAction.item.name}" and its uploaded Supabase photos? This cannot be undone.`
+            : confirmAction?.kind === 'delete_price'
+            ? `Delete market price entry for "${confirmAction.item.commodity}" (${confirmAction.item.county})?`
+            : confirmAction?.kind === 'delete_article'
+            ? `Permanently delete "${confirmAction.item.title}" and its cover photo?`
+            : confirmAction?.kind === 'delete_announcement'
+            ? `Delete announcement "${confirmAction.item.title}"?`
+            : confirmAction?.kind === 'delete_media'
+            ? `Permanently delete "${confirmAction.asset.original_filename || confirmAction.asset.storage_path}" from Supabase Storage?`
+            : `Delete ${Math.min(25, confirmAction?.assetIds.length ?? 0)} unlinked pending upload(s) from Supabase Storage?`
+        }
+        confirmLabel="Confirm Delete"
+        destructive
+        busy={confirmBusy}
+        onConfirm={() => void executeConfirmedAction()}
+        onCancel={() => setConfirmAction(null)}
+      />
     </DashboardLayout>
   );
 };

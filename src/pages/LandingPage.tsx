@@ -1,19 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
+  AlertCircle,
   ArrowRight,
   BookOpen,
+  GraduationCap,
   LineChart,
   MapPin,
   Megaphone,
   MessageSquareHeart,
+  RefreshCw,
   ShieldCheck,
   ShoppingBasket,
   Sprout,
+  Tractor,
   Users,
 } from 'lucide-react';
-import { GENERATED_IMAGES } from '../utils/assets';
+import { GENERATED_IMAGES, getFallbackImageForCategory } from '../utils/assets';
+import { KENYAN_AGRI_REFERENCE_GUIDES } from '../data/kenyanAgriGuides';
 import {
   getSiteFrontendConfig,
   listActiveAnnouncements,
@@ -49,6 +54,7 @@ function prioritizeFeatured<T extends { featuredOnHome?: boolean }>(
 
 export const LandingPage: React.FC = () => {
   const { firebaseUser, userAccount, isAdmin } = useAuth();
+  const location = useLocation();
   const [siteConfig, setSiteConfig] = useState<SiteFrontendConfig>(DEFAULT_SITE_FRONTEND_CONFIG);
   const [products, setProducts] = useState<Product[]>([]);
   const [prices, setPrices] = useState<MarketPrice[]>([]);
@@ -56,36 +62,45 @@ export const LandingPage: React.FC = () => {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [experts, setExperts] = useState<ExpertProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const loadPublicData = useCallback(async () => {
     setLoading(true);
-    Promise.allSettled([
+    setLoadError(false);
+    const results = await Promise.allSettled([
       getSiteFrontendConfig(),
       listPublicProducts(),
       listMarketPrices(),
       listPublishedArticles(),
       listActiveAnnouncements(),
       listVerifiedExperts(),
-    ])
-      .then((results) => {
-        if (!active) return;
-        const [cfgRes, prodRes, priceRes, artRes, annRes, expRes] = results;
-        if (cfgRes.status === 'fulfilled') setSiteConfig(cfgRes.value);
-        if (prodRes.status === 'fulfilled') setProducts(prodRes.value);
-        if (priceRes.status === 'fulfilled') setPrices(priceRes.value);
-        if (artRes.status === 'fulfilled') setArticles(artRes.value);
-        if (annRes.status === 'fulfilled') setAnnouncements(annRes.value);
-        if (expRes.status === 'fulfilled') setExperts(expRes.value);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    ]);
 
-    return () => {
-      active = false;
-    };
+    const [cfgRes, prodRes, priceRes, artRes, annRes, expRes] = results;
+    if (cfgRes.status === 'fulfilled') setSiteConfig(cfgRes.value);
+    if (prodRes.status === 'fulfilled') setProducts(prodRes.value);
+    if (priceRes.status === 'fulfilled') setPrices(priceRes.value);
+    if (artRes.status === 'fulfilled') setArticles(artRes.value);
+    if (annRes.status === 'fulfilled') setAnnouncements(annRes.value);
+    if (expRes.status === 'fulfilled') setExperts(expRes.value);
+
+    const anyFailed = [prodRes, priceRes, artRes].some((r) => r.status === 'rejected');
+    setLoadError(anyFailed);
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    void loadPublicData();
+  }, [loadPublicData]);
+
+  useEffect(() => {
+    if (location.hash === '#about') {
+      const el = document.getElementById('about');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  }, [location.hash, loading]);
 
   const visibleProducts = useMemo(
     () => prioritizeFeatured(products, siteConfig.maxMarketplaceItems || 3),
@@ -97,10 +112,15 @@ export const LandingPage: React.FC = () => {
     [prices, siteConfig.maxPriceItems]
   );
 
-  const visibleArticles = useMemo(
-    () => prioritizeFeatured(articles, siteConfig.maxKnowledgeItems || 4),
-    [articles, siteConfig.maxKnowledgeItems]
-  );
+  const visibleArticles = useMemo(() => {
+    const maxCount = siteConfig.maxKnowledgeItems || 4;
+    if (articles.length > 0) {
+      return prioritizeFeatured(articles, maxCount);
+    }
+    return KENYAN_AGRI_REFERENCE_GUIDES.slice(0, maxCount);
+  }, [articles, siteConfig.maxKnowledgeItems]);
+
+  const usingReferenceKnowledgePreview = articles.length === 0;
 
   const visibleAnnouncements = useMemo(() => {
     const publicNotices = announcements.filter(
@@ -109,22 +129,21 @@ export const LandingPage: React.FC = () => {
     return prioritizeFeatured(publicNotices, 3);
   }, [announcements]);
 
-  const dashboardPath =
-    userAccount?.role === 'admin' || isAdmin
-      ? '/dashboard/admin'
-      : userAccount?.role === 'buyer'
-      ? '/dashboard/buyer'
-      : userAccount?.role === 'expert'
-      ? '/dashboard/expert'
-      : '/dashboard/farmer';
+  const dashboardPath = isAdmin
+    ? '/dashboard/admin'
+    : userAccount?.role === 'buyer'
+    ? '/dashboard/buyer'
+    : userAccount?.role === 'expert'
+    ? '/dashboard/expert'
+    : '/dashboard/farmer';
 
   const showDualMarketKnowledge =
     siteConfig.showMarketPricesSection || siteConfig.showKnowledgeSection;
 
   return (
     <div>
-      {/* 1. HERO SECTION — Admin-configurable copy over layered forest-green scrim */}
-      <section className="relative min-h-[580px] lg:min-h-[660px] flex items-end overflow-hidden bg-[#0E3A26]">
+      {/* 1. HERO SECTION */}
+      <section className="relative min-h-[540px] lg:min-h-[640px] flex items-end overflow-hidden bg-[#0E3A26]">
         <img
           src={GENERATED_IMAGES.heroKenyaFarm}
           alt="Kenyan smallholder farmers tending terraced maize and kale farms in the highlands"
@@ -143,7 +162,7 @@ export const LandingPage: React.FC = () => {
             <p className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-[#84CC16] mb-3">
               {siteConfig.heroEyebrow}
             </p>
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white uppercase leading-[1.03]">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.05]">
               {siteConfig.heroHeadline}
             </h1>
             <p className="mt-4 text-base sm:text-lg text-emerald-50/90 max-w-2xl leading-relaxed">
@@ -164,10 +183,36 @@ export const LandingPage: React.FC = () => {
               >
                 {firebaseUser ? 'Open My Dashboard' : siteConfig.heroSecondaryCta}
               </Link>
+              <Link
+                to="/knowledge"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-100 hover:text-[#84CC16] px-2 py-2 transition-colors whitespace-nowrap"
+              >
+                <BookOpen className="w-4 h-4" />
+                Browse Agronomy Guides
+              </Link>
             </div>
           </motion.div>
         </div>
       </section>
+
+      {loadError && (
+        <div className="bg-amber-50 border-b border-amber-200">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+            <span className="inline-flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+              Some live records could not be loaded right now. Check your connection and retry.
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadPublicData()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 1B. ADMIN-PUBLISHED PUBLIC ANNOUNCEMENTS & ADVISORIES */}
       {siteConfig.showAnnouncementsSection && visibleAnnouncements.length > 0 && (
@@ -234,21 +279,21 @@ export const LandingPage: React.FC = () => {
 
                 <dl className="mt-8 grid grid-cols-2 sm:grid-cols-3 gap-6 pt-6 border-t border-slate-200">
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">Coverage</dt>
+                    <dt className="text-xs font-medium text-slate-500">Regional Scope</dt>
                     <dd className="mt-1 font-mono-tabular text-2xl font-bold text-[#0E3A26]">
                       47 Counties
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">Live Listings</dt>
+                    <dt className="text-xs font-medium text-slate-500">Published Listings</dt>
                     <dd className="mt-1 font-mono-tabular text-2xl font-bold text-[#0E3A26]">
-                      {products.length} Active
+                      {loading ? '—' : `${products.length} Active`}
                     </dd>
                   </div>
                   <div className="col-span-2 sm:col-span-1">
-                    <dt className="text-xs font-medium text-slate-500">Offline Support</dt>
+                    <dt className="text-xs font-medium text-slate-500">Field Access</dt>
                     <dd className="mt-1 font-mono-tabular text-2xl font-bold text-[#0E3A26]">
-                      Installable PWA
+                      Offline PWA
                     </dd>
                   </div>
                 </dl>
@@ -268,7 +313,7 @@ export const LandingPage: React.FC = () => {
         </section>
       )}
 
-      {/* 3. PLATFORM FEATURES & HOW IT WORKS */}
+      {/* 3. PLATFORM CAPABILITIES & WHO IT SERVES */}
       {siteConfig.showFeaturesSection && (
         <section className="py-16 lg:py-24 bg-[#f7f9f7] border-b border-[#dce4de]">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -277,7 +322,7 @@ export const LandingPage: React.FC = () => {
                 Platform Capabilities
               </p>
               <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold text-[#17201b]">
-                Built Around Everyday Farm Decisions
+                Built Around Everyday Agricultural Decisions
               </h2>
             </div>
 
@@ -287,61 +332,91 @@ export const LandingPage: React.FC = () => {
                   icon: <ShoppingBasket className="w-5 h-5 text-[#1A6B3C]" />,
                   title: 'Direct Produce Marketplace',
                   desc: 'Publish farm harvests with photos, quantities, and asking prices in KSh so verified buyers can send enquiries directly.',
+                  to: '/marketplace',
+                  cta: 'Open Marketplace',
                 },
                 {
                   icon: <LineChart className="w-5 h-5 text-[#1A6B3C]" />,
                   title: 'Market Price Intelligence',
-                  desc: 'Compare commodity prices across Kenyan counties and inspect historical trends before negotiating at the farm gate.',
+                  desc: 'Compare commodity prices across Kenyan counties and inspect historical price records before negotiating.',
+                  to: '/market-prices',
+                  cta: 'Compare Prices',
                 },
                 {
                   icon: <BookOpen className="w-5 h-5 text-[#1A6B3C]" />,
-                  title: 'Knowledge Centre',
-                  desc: 'Search practical crop, livestock, soil fertility, and pest identification guides with offline bookmarking.',
+                  title: 'Knowledge & Study Centre',
+                  desc: 'Explore Kenyan crop, livestock, soil pH, and pest management guides designed for farmers and students.',
+                  to: '/knowledge',
+                  cta: 'Read Guides',
                 },
                 {
                   icon: <MessageSquareHeart className="w-5 h-5 text-[#1A6B3C]" />,
                   title: 'Expert Consultations',
                   desc: 'Submit field problems with photos and track responses from verified agronomists and livestock specialists.',
+                  to: '/consultations',
+                  cta: 'Ask an Expert',
                 },
               ].map((feat) => (
-                <div
+                <Link
                   key={feat.title}
-                  className="rounded-xl bg-white border border-[#dce4de] p-6 flex flex-col justify-between"
+                  to={feat.to}
+                  className="group rounded-xl bg-white border border-[#dce4de] p-6 flex flex-col justify-between hover:border-[#1A6B3C] transition-colors no-underline"
                 >
                   <div>
                     <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#e9f2ec]">
                       {feat.icon}
                     </div>
-                    <h3 className="mt-4 text-base font-bold text-[#17201b]">{feat.title}</h3>
+                    <h3 className="mt-4 text-base font-bold text-[#17201b] group-hover:text-[#0E3A26]">
+                      {feat.title}
+                    </h3>
                     <p className="mt-2 text-sm text-slate-600 leading-relaxed">{feat.desc}</p>
                   </div>
-                </div>
+                  <span className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-[#1A6B3C]">
+                    {feat.cta}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </Link>
               ))}
             </div>
 
-            {/* How It Works */}
-            <div className="mt-16 pt-12 border-t border-[#dce4de]">
-              <h3 className="font-display text-2xl font-bold text-[#17201b]">How Mkulima Smart Works</h3>
+            {/* Role Pathways */}
+            <div className="mt-14 pt-12 border-t border-[#dce4de]">
+              <h3 className="font-display text-2xl font-bold text-[#17201b]">
+                Designed for Every Role in Kenyan Agriculture
+              </h3>
               <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-                {[
-                  {
-                    step: '01. Create Your Account',
-                    body: 'Sign in with Google or email and complete a short Farmer, Buyer, or Agricultural Expert profile tailored to your county.',
-                  },
-                  {
-                    step: '02. Publish or Discover',
-                    body: 'Farmers and admins publish available produce and county prices; buyers filter listings by county, category, and price.',
-                  },
-                  {
-                    step: '03. Connect & Grow',
-                    body: 'Exchange direct enquiries, review verified market price trends, and apply trusted agronomy recommendations.',
-                  },
-                ].map((item) => (
-                  <div key={item.step} className="rounded-xl bg-white border border-[#dce4de] p-6">
-                    <h4 className="text-base font-bold text-[#0E3A26]">{item.step}</h4>
-                    <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.body}</p>
+                <div className="rounded-xl bg-white border border-[#dce4de] p-6">
+                  <div className="flex items-center gap-2 text-[#0E3A26]">
+                    <Tractor className="w-5 h-5 text-[#1A6B3C]" />
+                    <h4 className="text-base font-bold">Smallholder Farmers</h4>
                   </div>
-                ))}
+                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                    List harvests directly from your phone, check county prices before selling, and
+                    submit field photos to verified agronomists when pests or diseases appear.
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-white border border-[#dce4de] p-6">
+                  <div className="flex items-center gap-2 text-[#0E3A26]">
+                    <ShoppingBasket className="w-5 h-5 text-[#1A6B3C]" />
+                    <h4 className="text-base font-bold">Produce Buyers &amp; Aggregators</h4>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                    Filter produce by county, crop category, and asking price in KSh, calculate
+                    estimated batch costs, and contact farmers without broker markups.
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-white border border-[#dce4de] p-6">
+                  <div className="flex items-center gap-2 text-[#0E3A26]">
+                    <GraduationCap className="w-5 h-5 text-[#1A6B3C]" />
+                    <h4 className="text-base font-bold">Students &amp; Info Seekers</h4>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                    Study Kenya’s Long and Short Rains planting calendars, soil acidity management,
+                    dairy ration hygiene, and IPM guides—cached locally for offline reading.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -418,7 +493,10 @@ export const LandingPage: React.FC = () => {
                   >
                     <div className="aspect-[4/3] bg-slate-100 overflow-hidden">
                       <SafeImage
-                        src={sanitizeImageUrl(product.imageUrls?.[0], GENERATED_IMAGES.productMaizeHarvest)}
+                        src={sanitizeImageUrl(
+                          product.imageUrls?.[0],
+                          getFallbackImageForCategory(product.category)
+                        )}
                         alt={product.name}
                         className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                       />
@@ -492,9 +570,9 @@ export const LandingPage: React.FC = () => {
                     <h3 className="text-sm font-bold text-[#17201b]">
                       No County Market Prices Recorded Yet
                     </h3>
-                    <p className="mt-1 text-xs text-slate-600">
+                    <p className="mt-1 text-xs text-slate-600 max-w-sm mx-auto">
                       Administrators can publish verified county commodity prices from the Admin
-                      Panel.
+                      Panel. We never fabricate market prices.
                     </p>
                     {isAdmin && (
                       <Link
@@ -533,7 +611,9 @@ export const LandingPage: React.FC = () => {
                               {formatKsh(row.priceKsh)}
                             </td>
                             <td className="py-3 px-4 text-xs">
-                              {row.verified ? (
+                              {row.isDemo ? (
+                                <span className="font-semibold text-amber-800">Sample / Demo</span>
+                              ) : row.verified ? (
                                 <span className="text-emerald-800 font-semibold">Verified</span>
                               ) : (
                                 <span className="text-slate-600 font-medium">Recorded</span>
@@ -582,56 +662,69 @@ export const LandingPage: React.FC = () => {
                         />
                       ))}
                     </div>
-                  ) : visibleArticles.length === 0 ? (
-                    <div className="rounded-xl bg-white border border-[#dce4de] p-8 text-center">
-                      <BookOpen className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-                      <h3 className="text-sm font-bold text-[#17201b]">
-                        No Knowledge Guides Published Yet
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Agronomy, livestock, pest, and soil guides published by administrators will
-                        appear here.
-                      </p>
-                      {isAdmin && (
-                        <Link
-                          to="/dashboard/admin"
-                          className="mt-3 inline-flex items-center rounded-lg bg-[#0E3A26] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C]"
-                        >
-                          Publish Guide in Admin Panel
-                        </Link>
-                      )}
-                    </div>
                   ) : (
-                    <div
-                      className={
-                        siteConfig.showMarketPricesSection
-                          ? 'space-y-3'
-                          : 'grid grid-cols-1 md:grid-cols-2 gap-4'
-                      }
-                    >
-                      {visibleArticles.map((article) => (
-                        <Link
-                          key={article.id}
-                          to={
-                            article.id
-                              ? `/knowledge?article=${encodeURIComponent(article.id)}`
-                              : `/knowledge?section=${encodeURIComponent(article.section)}`
-                          }
-                          className="block rounded-xl bg-white border border-[#dce4de] p-4 hover:border-[#1A6B3C] transition-colors no-underline"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                            <span>
-                              {article.section} · {article.readTimeMinutes} min read
-                            </span>
-                            {article.featuredOnHome && (
-                              <span className="text-[11px] font-semibold text-[#1A6B3C]">
-                                Featured
-                              </span>
-                            )}
-                          </div>
-                          <h3 className="mt-1 text-sm font-bold text-[#17201b]">{article.title}</h3>
-                        </Link>
-                      ))}
+                    <div className="space-y-3">
+                      {usingReferenceKnowledgePreview && (
+                        <p className="text-xs text-slate-500">
+                          Showing built-in Kenyan Agronomy Reference guides.{' '}
+                          {isAdmin && (
+                            <Link to="/dashboard/admin" className="text-[#1A6B3C] font-semibold underline">
+                              Publish custom guides
+                            </Link>
+                          )}
+                        </p>
+                      )}
+                      <div
+                        className={
+                          siteConfig.showMarketPricesSection
+                            ? 'space-y-3'
+                            : 'grid grid-cols-1 md:grid-cols-2 gap-4'
+                        }
+                      >
+                        {visibleArticles.map((article) => {
+                          const coverUrl = sanitizeImageUrl(article.imageUrl, '');
+                          return (
+                            <Link
+                              key={article.id}
+                              to={
+                                article.id
+                                  ? `/knowledge?article=${encodeURIComponent(article.id)}`
+                                  : `/knowledge?section=${encodeURIComponent(article.section)}`
+                              }
+                              className="flex items-center gap-3.5 rounded-xl bg-white border border-[#dce4de] p-4 hover:border-[#1A6B3C] transition-colors no-underline"
+                            >
+                              {coverUrl && (
+                                <div className="w-16 h-14 rounded-lg overflow-hidden border border-[#dce4de] shrink-0 bg-slate-100">
+                                  <SafeImage
+                                    src={coverUrl}
+                                    alt={article.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                                  <span>
+                                    {article.section} · {article.readTimeMinutes} min read
+                                  </span>
+                                  {article.featuredOnHome ? (
+                                    <span className="text-[11px] font-semibold text-[#1A6B3C]">
+                                      Featured
+                                    </span>
+                                  ) : usingReferenceKnowledgePreview ? (
+                                    <span className="text-[11px] font-medium text-slate-500">
+                                      Reference
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <h3 className="mt-1 text-sm font-bold text-[#17201b] line-clamp-2">
+                                  {article.title}
+                                </h3>
+                              </div>
+                            </Link>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -685,7 +778,7 @@ export const LandingPage: React.FC = () => {
                 <div className="flex items-start gap-3">
                   <Users className="w-5 h-5 text-[#1A6B3C] shrink-0 mt-0.5" />
                   <div>
-                    <h4 className="text-sm font-bold text-[#17201b]">Status Tracking</h4>
+                    <h4 className="text-sm font-bold text-[#17201b]">Private Status Tracking</h4>
                     <p className="text-xs text-slate-600 mt-0.5">
                       Follow progress across Pending, Assigned, In Progress, Answered, and Closed.
                     </p>
@@ -728,7 +821,7 @@ export const LandingPage: React.FC = () => {
         <section className="py-16 bg-[#0E3A26] text-white">
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 text-center">
             <Sprout className="w-8 h-8 text-[#84CC16] mx-auto mb-3" />
-            <h2 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
               Ready to Connect Your Farm to Better Markets?
             </h2>
             <p className="mt-3 text-sm sm:text-base text-emerald-100/85 max-w-xl mx-auto">

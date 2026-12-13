@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sprout } from 'lucide-react';
 
 interface SafeImageProps {
   src?: string;
+  fallbackSrc?: string;
   alt: string;
   className?: string;
   fallbackLabel?: string;
@@ -11,17 +12,35 @@ interface SafeImageProps {
 
 export const SafeImage: React.FC<SafeImageProps> = ({
   src,
+  fallbackSrc,
   alt,
   className = 'w-full h-full object-cover',
   fallbackLabel,
   loading = 'lazy',
 }) => {
   const [failed, setFailed] = useState(false);
+  const [fallbackFailed, setFallbackFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+    setFallbackFailed(false);
+  }, [src, fallbackSrc]);
 
   const validSrc =
     src && (src.startsWith('/') || src.startsWith('https://')) ? src : undefined;
+  const validFallbackSrc =
+    fallbackSrc && (fallbackSrc.startsWith('/') || fallbackSrc.startsWith('https://'))
+      ? fallbackSrc
+      : undefined;
 
-  if (!validSrc || failed) {
+  const activeSrc =
+    validSrc && !failed
+      ? validSrc
+      : validFallbackSrc && !fallbackFailed
+      ? validFallbackSrc
+      : undefined;
+
+  if (!activeSrc) {
     return (
       <div
         role="img"
@@ -38,11 +57,17 @@ export const SafeImage: React.FC<SafeImageProps> = ({
 
   return (
     <img
-      src={validSrc}
+      src={activeSrc}
       alt={alt}
       loading={loading}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (validSrc && !failed) {
+          setFailed(true);
+        } else {
+          setFallbackFailed(true);
+        }
+      }}
       className={className}
     />
   );

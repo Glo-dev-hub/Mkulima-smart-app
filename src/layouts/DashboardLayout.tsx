@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, Sprout, X, ExternalLink } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { SafeImage } from '../components/SafeImage';
+import { sanitizeImageUrl } from '../utils/formatters';
 
 export interface SidebarNavItem {
   id: string;
@@ -79,8 +81,19 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </nav>
 
         <div className="border-t border-emerald-900 p-4 space-y-2.5">
-          <div className="text-xs text-emerald-200/80 truncate">
-            {userAccount?.fullName || firebaseUser?.displayName || firebaseUser?.email}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {sanitizeImageUrl(userAccount?.photoUrl || firebaseUser?.photoURL || undefined, '') && (
+              <div className="h-8 w-8 rounded-full overflow-hidden border border-emerald-700 shrink-0 bg-emerald-950">
+                <SafeImage
+                  src={sanitizeImageUrl(userAccount?.photoUrl || firebaseUser?.photoURL || undefined, '')}
+                  alt={userAccount?.fullName || 'Account avatar'}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+            <div className="text-xs text-emerald-200/80 truncate">
+              {userAccount?.fullName || firebaseUser?.displayName || firebaseUser?.email}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <Link

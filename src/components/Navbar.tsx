@@ -32,10 +32,11 @@ export const Navbar: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-[#dce4de]">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8 h-16">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 h-16">
         {/* Zone 1: Brand Wordmark */}
         <Link
           to="/"
+          onClick={() => setMobileOpen(false)}
           className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#0E3A26] whitespace-nowrap shrink-0 no-underline"
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0E3A26] text-[#84CC16]">
@@ -44,17 +45,11 @@ export const Navbar: React.FC = () => {
           <span className="font-display text-xl tracking-wide uppercase">Mkulima Smart</span>
         </Link>
 
-        {/* Zone 2: Clean Single-Line Navigation Links */}
-        <nav className="hidden lg:flex items-center gap-6">
+        {/* Zone 2: Clean 5-Link Single-Line Navigation */}
+        <nav aria-label="Primary" className="hidden lg:flex items-center gap-6">
           <NavLink to="/" end className={navLinkClass}>
             Home
           </NavLink>
-          <a
-            href="/#about"
-            className="text-sm font-medium text-slate-600 hover:text-[#0E3A26] whitespace-nowrap shrink-0 transition-colors py-1 border-b-2 border-transparent hover:border-[#84CC16]"
-          >
-            About
-          </a>
           <NavLink to="/marketplace" className={navLinkClass}>
             Marketplace
           </NavLink>
@@ -62,7 +57,7 @@ export const Navbar: React.FC = () => {
             Market Prices
           </NavLink>
           <NavLink to="/knowledge" className={navLinkClass}>
-            Agricultural Resources
+            Knowledge Centre
           </NavLink>
           <NavLink to="/consultations" className={navLinkClass}>
             Expert Advice
@@ -85,6 +80,7 @@ export const Navbar: React.FC = () => {
                 type="button"
                 onClick={() => void handleLogout()}
                 aria-label="Sign out"
+                title="Sign out"
                 className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
               >
                 <LogOut className="w-4 h-4" />
@@ -115,6 +111,7 @@ export const Navbar: React.FC = () => {
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileOpen}
             className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 min-h-[44px] min-w-[44px]"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -124,12 +121,12 @@ export const Navbar: React.FC = () => {
 
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden border-t border-[#dce4de] bg-white px-4 py-4 space-y-1">
+        <div className="lg:hidden border-t border-[#dce4de] bg-white px-4 py-4 space-y-1 shadow-lg">
           {[
             { to: '/', label: 'Home' },
             { to: '/marketplace', label: 'Marketplace' },
             { to: '/market-prices', label: 'Market Prices' },
-            { to: '/knowledge', label: 'Agricultural Resources' },
+            { to: '/knowledge', label: 'Knowledge Centre' },
             { to: '/consultations', label: 'Expert Advice' },
           ].map((item) => (
             <NavLink
@@ -146,13 +143,13 @@ export const Navbar: React.FC = () => {
               {item.label}
             </NavLink>
           ))}
-          <a
-            href="/#about"
+          <Link
+            to="/#about"
             onClick={() => setMobileOpen(false)}
             className="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            About
-          </a>
+            About Mkulima Smart
+          </Link>
 
           <div className="pt-3 mt-3 border-t border-slate-100 flex flex-col gap-2">
             {firebaseUser ? (

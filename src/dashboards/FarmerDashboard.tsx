@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -9,11 +10,11 @@ import {
   MessageSquare,
   Package,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { DashboardLayout, SidebarNavItem } from '../layouts/DashboardLayout';
 import { useAuth } from '../context/AuthContext';
@@ -32,7 +33,14 @@ import {
   updateProduct,
   updateUserAccount,
 } from '../services/firestoreService';
-import { uploadImageToStorage } from '../services/storageService';
+import {
+  MediaUploadProgress,
+  confirmUploadedAssets,
+  deleteMediaByUrls,
+  rollbackUploadedAssets,
+  uploadImageToSupabase,
+  uploadMultipleImagesToSupabase,
+} from '../services/supabaseMediaService';
 import {
   Announcement,
   Consultation,
@@ -49,7 +57,8 @@ import { formatFirestoreDate, formatKsh, sanitizeImageUrl } from '../utils/forma
 import { formatFriendlyError } from '../firebase/errors';
 import { SafeImage } from '../components/SafeImage';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { GENERATED_IMAGES } from '../utils/assets';
+import { ImageUploader } from '../components/ImageUploader';
+import { getFallbackImageForCategory } from '../utils/assets';
 
 export const FarmerDashboard: React.FC = () => {
   const {
@@ -63,6 +72,7 @@ export const FarmerDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [consultations, setConsultations] = useState<Consultation[]>([]);
@@ -86,7 +96,9 @@ export const FarmerDashboard: React.FC = () => {
   const [pLocation, setPLocation] = useState(userAccount?.subCounty || '');
   const [pDesc, setPDesc] = useState('');
   const [pStatus, setPStatus] = useState<ProductStatus>('available');
+  const [pExistingUrls, setPExistingUrls] = useState<string[]>([]);
   const [pFiles, setPFiles] = useState<File[]>([]);
+  const [pUploadProgress, setPUploadProgress] = useState<MediaUploadProgress | null>(null);
   const [savingProduct, setSavingProduct] = useState(false);
 
   // Delete dialogs
@@ -105,24 +117,35 @@ export const FarmerDashboard: React.FC = () => {
   const [profCategory, setProfCategory] = useState(farmerProfile?.farmingCategory || FARMING_CATEGORIES[0]);
   const [profSize, setProfSize] = useState(String(farmerProfile?.farmSizeAcres ?? 2));
   const [profBio, setProfBio] = useState(farmerProfile?.bio || '');
+  const [profPhotoUrls, setProfPhotoUrls] = useState<string[]>(() => {
+    const initial = farmerProfile?.photoUrl || userAccount?.photoUrl || '';
+    return initial ? [initial] : [];
+  });
+  const [profPhotoFiles, setProfPhotoFiles] = useState<File[]>([]);
+  const [profUploadProgress, setProfUploadProgress] = useState<MediaUploadProgress | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     if (!firebaseUser) return;
     setLoading(true);
+    setLoadError(null);
     try {
-      const [prods, enqs, cons, notifs, anns] = await Promise.all([
-        listFarmerProducts(firebaseUser.uid).catch(() => []),
-        listSellerEnquiries(firebaseUser.uid).catch(() => []),
-        listFarmerConsultations(firebaseUser.uid).catch(() => []),
-        listUserNotifications(firebaseUser.uid).catch(() => []),
-        listActiveAnnouncements().catch(() => []),
+      const results = await Promise.allSettled([
+        listFarmerProducts(firebaseUser.uid),
+        listSellerEnquiries(firebaseUser.uid),
+        listFarmerConsultations(firebaseUser.uid),
+        listUserNotifications(firebaseUser.uid),
+        listActiveAnnouncements(),
       ]);
-      setProducts(prods);
-      setEnquiries(enqs);
-      setConsultations(cons);
-      setNotifications(notifs);
-      setAnnouncements(anns);
+      const [prodRes, enqRes, conRes, notifRes, annRes] = results;
+      setProducts(prodRes.status === 'fulfilled' ? prodRes.value : []);
+      setEnquiries(enqRes.status === 'fulfilled' ? enqRes.value : []);
+      setConsultations(conRes.status === 'fulfilled' ? conRes.value : []);
+      setNotifications(notifRes.status === 'fulfilled' ? notifRes.value : []);
+      setAnnouncements(annRes.status === 'fulfilled' ? annRes.value : []);
+      if (results.some((r) => r.status === 'rejected')) {
+        setLoadError('Some workspace data could not be loaded. Check your connection and retry.');
+      }
     } finally {
       setLoading(false);
     }
@@ -141,11 +164,17 @@ export const FarmerDashboard: React.FC = () => {
       setProfCategory(farmerProfile.farmingCategory);
       setProfSize(String(farmerProfile.farmSizeAcres ?? 1));
       setProfBio(farmerProfile.bio || '');
+      const photo = farmerProfile.photoUrl || userAccount?.photoUrl || '';
+      setProfPhotoUrls(photo ? [photo] : []);
+      setProfPhotoFiles([]);
     } else if (userAccount) {
       setProfName(userAccount.fullName);
       setProfPhone(userAccount.phone);
       setProfCounty(userAccount.county);
       setProfSubCounty(userAccount.subCounty || '');
+      const photo = userAccount.photoUrl || '';
+      setProfPhotoUrls(photo ? [photo] : []);
+      setProfPhotoFiles([]);
     }
   }, [farmerProfile, userAccount]);
 
@@ -191,6 +220,7 @@ export const FarmerDashboard: React.FC = () => {
     setPLocation(profSubCounty || '');
     setPDesc('');
     setPStatus('available');
+    setPExistingUrls([]);
     setPFiles([]);
     setShowListingForm(true);
     setActiveTab('listings');
@@ -207,6 +237,7 @@ export const FarmerDashboard: React.FC = () => {
     setPLocation(prod.location);
     setPDesc(prod.description);
     setPStatus(prod.status);
+    setPExistingUrls(prod.imageUrls || []);
     setPFiles([]);
     setShowListingForm(true);
     setActiveTab('listings');
@@ -223,16 +254,25 @@ export const FarmerDashboard: React.FC = () => {
     }
 
     setSavingProduct(true);
+    setPUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
     try {
-      const uploadedUrls: string[] = [];
-      for (const file of pFiles.slice(0, 5)) {
-        const url = await uploadImageToStorage('products', firebaseUser.uid, file);
-        uploadedUrls.push(url);
-      }
+      const uploaded = await uploadMultipleImagesToSupabase(
+        'product',
+        pFiles.slice(0, Math.max(0, 5 - pExistingUrls.length)),
+        setPUploadProgress,
+        { entityId: editingProduct?.id }
+      );
+      uploadedAssetIds.push(...uploaded.map((u) => u.assetId));
+      const finalImageUrls = [...pExistingUrls, ...uploaded.map((u) => u.canonicalUrl)].slice(0, 5);
+
+      let targetProductId = editingProduct?.id || '';
+      let replacedUrls: string[] = [];
 
       if (editingProduct?.id) {
-        const imageUrls =
-          uploadedUrls.length > 0 ? uploadedUrls : editingProduct.imageUrls || [];
+        replacedUrls = (editingProduct.imageUrls || []).filter(
+          (url) => !finalImageUrls.includes(url)
+        );
         await updateProduct(editingProduct.id, {
           name: pName.trim(),
           category: pCategory,
@@ -243,11 +283,11 @@ export const FarmerDashboard: React.FC = () => {
           location: pLocation.trim(),
           description: pDesc.trim(),
           status: pStatus,
-          imageUrls,
+          imageUrls: finalImageUrls,
         });
         showToast('success', 'Listing updated');
       } else {
-        await createProduct({
+        targetProductId = await createProduct({
           sellerId: firebaseUser.uid,
           sellerName: profName || userAccount?.fullName || 'Farmer',
           name: pName.trim(),
@@ -258,18 +298,33 @@ export const FarmerDashboard: React.FC = () => {
           county: pCounty,
           location: pLocation.trim(),
           description: pDesc.trim(),
-          imageUrls: uploadedUrls,
+          imageUrls: finalImageUrls,
         });
         showToast('success', 'Produce listing published');
       }
 
+      if (targetProductId && (uploadedAssetIds.length > 0 || replacedUrls.length > 0)) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'product',
+          entityId: targetProductId,
+          replacedUrls,
+        });
+      }
+
       setShowListingForm(false);
       setEditingProduct(null);
+      setPExistingUrls([]);
+      setPFiles([]);
       await loadDashboard();
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Failed to save listing', formatFriendlyError(err));
     } finally {
       setSavingProduct(false);
+      setPUploadProgress(null);
     }
   };
 
@@ -287,8 +342,10 @@ export const FarmerDashboard: React.FC = () => {
   const confirmDeleteListing = async () => {
     if (!deleteTarget?.id) return;
     setBusyDelete(true);
+    const urlsToDelete = deleteTarget.imageUrls || [];
     try {
       await deleteProduct(deleteTarget.id);
+      await deleteMediaByUrls(urlsToDelete);
       setDeleteTarget(null);
       showToast('success', 'Listing deleted');
       await loadDashboard();
@@ -320,12 +377,35 @@ export const FarmerDashboard: React.FC = () => {
     e.preventDefault();
     if (!firebaseUser) return;
     setSavingProfile(true);
+    setProfUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
+    const previousPhotoUrl = farmerProfile?.photoUrl || userAccount?.photoUrl || '';
     try {
+      let nextPhotoUrl = profPhotoUrls[0] || '';
+      if (profPhotoFiles.length > 0) {
+        const file = profPhotoFiles[0];
+        const uploaded = await uploadImageToSupabase(
+          'profile',
+          file,
+          (percent) =>
+            setProfUploadProgress({
+              fileIndex: 0,
+              totalFiles: 1,
+              fileName: file.name,
+              percent,
+            }),
+          { entityId: firebaseUser.uid }
+        );
+        nextPhotoUrl = uploaded.canonicalUrl;
+        uploadedAssetIds.push(uploaded.assetId);
+      }
+
       await updateUserAccount(firebaseUser.uid, {
         fullName: profName.trim(),
         phone: profPhone.trim(),
         county: profCounty,
         subCounty: profSubCounty.trim(),
+        photoUrl: nextPhotoUrl,
         profileCompleted: true,
       });
       await saveFarmerProfile(
@@ -337,16 +417,35 @@ export const FarmerDashboard: React.FC = () => {
           subCounty: profSubCounty.trim(),
           farmingCategory: profCategory,
           farmSizeAcres: Number(profSize) || 1,
+          photoUrl: nextPhotoUrl,
           bio: profBio.trim() || undefined,
         },
         Boolean(farmerProfile)
       );
+
+      const replacedUrls =
+        previousPhotoUrl && previousPhotoUrl !== nextPhotoUrl ? [previousPhotoUrl] : [];
+      if (uploadedAssetIds.length > 0 || replacedUrls.length > 0) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'user_profile',
+          entityId: firebaseUser.uid,
+          replacedUrls,
+        });
+      }
+
+      setProfPhotoUrls(nextPhotoUrl ? [nextPhotoUrl] : []);
+      setProfPhotoFiles([]);
       await refreshProfile();
       showToast('success', 'Farmer profile updated');
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Profile update failed', formatFriendlyError(err));
     } finally {
       setSavingProfile(false);
+      setProfUploadProgress(null);
     }
   };
 
@@ -394,6 +493,23 @@ export const FarmerDashboard: React.FC = () => {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
     >
+      {loadError && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0E3A26] hover:underline"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
       {activeTab === 'overview' && (
         <div className="space-y-6">
           {/* KPI Grid */}
@@ -426,12 +542,12 @@ export const FarmerDashboard: React.FC = () => {
                   Profile {profileCompletion}% complete
                 </span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                <div
-                  className="h-full bg-[#1A6B3C] transition-all"
-                  style={{ width: `${profileCompletion}%` }}
-                />
-              </div>
+              <progress
+                value={profileCompletion}
+                max={100}
+                aria-label="Profile completion"
+                className="w-full h-2 rounded-full overflow-hidden accent-[#1A6B3C]"
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                 <button
@@ -696,26 +812,18 @@ export const FarmerDashboard: React.FC = () => {
                     </select>
                   </div>
                 )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Product Photos (Up to 5)
-                  </label>
-                  <label className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
-                    <Upload className="w-4 h-4 text-[#1A6B3C]" />
-                    <span className="truncate">
-                      {pFiles.length > 0 ? `${pFiles.length} file(s) chosen` : 'Upload produce images'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => setPFiles(Array.from(e.target.files || []).slice(0, 5))}
-                    />
-                  </label>
-                </div>
               </div>
+
+              <ImageUploader
+                label="Product Photos (Up to 5)"
+                maxFiles={5}
+                existingUrls={pExistingUrls}
+                onChangeExistingUrls={setPExistingUrls}
+                pendingFiles={pFiles}
+                onChangePendingFiles={setPFiles}
+                uploading={savingProduct}
+                uploadProgress={pUploadProgress}
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -787,8 +895,9 @@ export const FarmerDashboard: React.FC = () => {
                         <SafeImage
                           src={sanitizeImageUrl(
                             prod.imageUrls?.[0],
-                            GENERATED_IMAGES.productMaizeHarvest
+                            getFallbackImageForCategory(prod.category)
                           )}
+                          fallbackSrc={getFallbackImageForCategory(prod.category)}
                           alt={prod.name}
                           className="w-full h-full object-cover"
                         />
@@ -940,8 +1049,12 @@ export const FarmerDashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        await markNotificationRead(n.id!);
-                        await loadDashboard();
+                        try {
+                          await markNotificationRead(n.id!);
+                          await loadDashboard();
+                        } catch (err) {
+                          showToast('error', 'Update failed', formatFriendlyError(err));
+                        }
                       }}
                       className="text-xs font-semibold text-[#0E3A26] hover:underline shrink-0"
                     >
@@ -1050,10 +1163,21 @@ export const FarmerDashboard: React.FC = () => {
               />
             </div>
 
+            <ImageUploader
+              label="Profile Photo (Optional)"
+              maxFiles={1}
+              existingUrls={profPhotoUrls}
+              onChangeExistingUrls={setProfPhotoUrls}
+              pendingFiles={profPhotoFiles}
+              onChangePendingFiles={setProfPhotoFiles}
+              uploading={savingProfile}
+              uploadProgress={profUploadProgress}
+            />
+
             <button
               type="submit"
               disabled={savingProfile}
-              className="rounded-lg bg-[#0E3A26] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1A6B3C]"
+              className="rounded-lg bg-[#0E3A26] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1A6B3C] disabled:opacity-60"
             >
               {savingProfile ? 'Saving...' : 'Save Changes'}
             </button>

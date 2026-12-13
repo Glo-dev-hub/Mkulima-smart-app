@@ -80,6 +80,34 @@ const KNOWLEDGE_RULES: KnowledgeRule[] = [
     ],
   },
   {
+    id: 'seasons-kenya',
+    keywords: ['season', 'rain', 'when to plant', 'calendar', 'mam', 'ond', 'long rains', 'short rains'],
+    answer:
+      'Kenyan Planting Seasons Overview:\n• Long Rains (MAM – March to May): Ideal for highland maize, potatoes, beans, and pastures. Prepare soil & lime in Jan–Feb.\n• Short Rains (OND – October to December): Crucial in Eastern, Lower Rift, and Coast counties; plant fast-maturing maize, beans, green grams, cowpeas, or sorghum.\n• Always confirm county Kenya Meteorological Department seasonal advisories before planting.',
+    links: [
+      { label: 'Kenyan Seasonal Calendar', to: '/knowledge?section=Crop%20Production' },
+    ],
+  },
+  {
+    id: 'avocado-orchard',
+    keywords: ['avocado', 'hass', 'fuerte', 'orchard', 'grafted', 'pruning'],
+    answer:
+      'Hass Avocado Orchard Essentials:\n1. Plant on deep, well-drained soil (avoid waterlogged clay) in 60×60×60 cm holes mixed with decomposed manure.\n2. Mix 1 Fuerte pollinizer tree per 8–10 Hass trees to boost fruit set.\n3. Wait for proper maturity (~23%+ dry matter) and clip stems cleanly during harvest.',
+    links: [
+      { label: 'Crop Production Guides', to: '/knowledge?section=Crop%20Production' },
+      { label: 'Browse Fruit Listings', to: '/marketplace' },
+    ],
+  },
+  {
+    id: 'post-harvest-storage',
+    keywords: ['storage', 'weevil', 'aflatoxin', 'pics bag', 'drying', 'moisture', 'store maize', 'beans'],
+    answer:
+      'Safe Grain Drying & Hermetic Storage:\n1. Never dry maize, beans, or groundnuts on bare earth—use clean tarpaulins or raised racks.\n2. Dry grain to 13% moisture or below before bagging.\n3. Store clean, sorted grain in airtight triple-layer hermetic (PICS) bags placed on wooden pallets off damp floors to prevent weevils and mould without heavy chemical dusting.',
+    links: [
+      { label: 'Soil & Storage Library', to: '/knowledge?section=Soil%20and%20Farm%20Management' },
+    ],
+  },
+  {
     id: 'marketplace-navigation',
     keywords: ['sell', 'list produce', 'marketplace', 'buyer', 'enquiry', 'price', 'market price'],
     answer:
@@ -91,12 +119,12 @@ const KNOWLEDGE_RULES: KnowledgeRule[] = [
   },
   {
     id: 'expert-navigation',
-    keywords: ['expert', 'consult', 'question', 'vet', 'agronomist', 'help', 'account', 'register'],
+    keywords: ['expert', 'consult', 'question', 'vet', 'agronomist', 'help', 'account', 'register', 'student', 'learn'],
     answer:
-      'Getting Professional Advice & Account Setup:\n• Register or sign in with Google or Email from "Get Started" and select your role (Farmer, Buyer, or Agricultural Expert).\n• Farmers can open the Expert Consultation page to submit a question with photos and track its status (Pending -> Assigned -> In Progress -> Answered -> Closed).',
+      'Getting Professional Advice, Study Guides & Account Setup:\n• Register or sign in with Google or Email from "Get Started" and select your role (Farmer, Buyer, or Agricultural Expert).\n• Students & learners can browse our structured Knowledge Centre guides offline anytime.\n• Farmers can open Expert Consultation to submit questions with photos and track status (Pending → Assigned → In Progress → Answered → Closed).',
     links: [
+      { label: 'Knowledge Centre', to: '/knowledge' },
       { label: 'Expert Consultation', to: '/consultations' },
-      { label: 'Get Started / Sign In', to: '/auth' },
     ],
   },
 ];
@@ -105,8 +133,9 @@ export const SUGGESTED_ASSISTANT_QUESTIONS: AssistantSuggestion[] = [
   { label: 'Fall Armyworm in maize', query: 'How do I control Fall Armyworm in my maize?' },
   { label: 'Tomato blight spots', query: 'My tomato leaves have dark spots and blight' },
   { label: 'Dairy cow mastitis & feed', query: 'How can I prevent mastitis and boost dairy milk?' },
-  { label: 'How to sell produce', query: 'How do I list my produce on the marketplace?' },
+  { label: 'Kenyan planting seasons', query: 'When should I plant during long rains and short rains?' },
   { label: 'Acidic soil & manure', query: 'How do I fix acidic soil and improve fertility?' },
+  { label: 'Preventing maize weevils', query: 'How do I dry and store maize in PICS bags safely?' },
 ];
 
 export function queryAgriAssistant(userQuery: string): AssistantReply {

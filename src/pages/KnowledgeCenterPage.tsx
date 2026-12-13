@@ -1,17 +1,37 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bookmark as BookmarkIcon, BookOpen, Clock, Search, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Bookmark as BookmarkIcon,
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import {
   listPublishedArticles,
   listUserBookmarks,
   toggleBookmark,
 } from '../services/firestoreService';
 import { Article, Bookmark, KNOWLEDGE_SECTIONS } from '../types';
+import { KENYAN_AGRI_REFERENCE_GUIDES, ReferenceAgriGuide } from '../data/kenyanAgriGuides';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatFriendlyError } from '../firebase/errors';
+import { SafeImage } from '../components/SafeImage';
+import { sanitizeImageUrl } from '../utils/formatters';
 
 const OFFLINE_GUIDES_CACHE_KEY = 'mkulima_smart_cached_articles_v1';
+const LOCAL_REF_BOOKMARKS_KEY = 'mkulima_smart_local_bookmarks_v1';
+
+type KnowledgeGuide = Article | ReferenceAgriGuide;
+
+function isReferenceGuide(guide: KnowledgeGuide): guide is ReferenceAgriGuide {
+  return 'isReferenceGuide' in guide && guide.isReferenceGuide === true;
+}
 
 export const KnowledgeCenterPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -21,61 +41,70 @@ export const KnowledgeCenterPage: React.FC = () => {
   const { firebaseUser, isAdmin } = useAuth();
   const { showToast } = useToast();
 
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [publishedArticles, setPublishedArticles] = useState<Article[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [localSavedIds, setLocalSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_REF_BOOKMARKS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [sectionFilter, setSectionFilter] = useState(initialSection);
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'published' | 'reference'>('all');
   const [savedOnly, setSavedOnly] = useState(false);
-  const [activeArticle, setActiveArticle] = useState<Article | null>(null);
+  const [activeArticle, setActiveArticle] = useState<KnowledgeGuide | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
+  const loadArticles = useCallback(async () => {
     setLoading(true);
-    listPublishedArticles()
-      .then((realArticles) => {
-        if (!mounted) return;
-        setArticles(realArticles);
-        try {
-          localStorage.setItem(
-            OFFLINE_GUIDES_CACHE_KEY,
-            JSON.stringify(realArticles.slice(0, 30))
-          );
-        } catch {
-          // Ignore storage quota errors
-        }
+    setLoadError(null);
+    try {
+      const realArticles = await listPublishedArticles();
+      setPublishedArticles(realArticles);
+      try {
+        localStorage.setItem(
+          OFFLINE_GUIDES_CACHE_KEY,
+          JSON.stringify(realArticles.slice(0, 30))
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+      if (initialArticleId) {
+        const combined: KnowledgeGuide[] = [...realArticles, ...KENYAN_AGRI_REFERENCE_GUIDES];
+        const target = combined.find((a) => a.id === initialArticleId);
+        if (target) setActiveArticle(target);
+      }
+    } catch {
+      setLoadError('Could not refresh live guides from server. Showing offline & reference guides.');
+      try {
+        const cached = localStorage.getItem(OFFLINE_GUIDES_CACHE_KEY);
+        const parsed = cached ? (JSON.parse(cached) as Article[]) : [];
+        setPublishedArticles(Array.isArray(parsed) ? parsed : []);
         if (initialArticleId) {
-          const target = realArticles.find((a) => a.id === initialArticleId);
+          const combined: KnowledgeGuide[] = [
+            ...(Array.isArray(parsed) ? parsed : []),
+            ...KENYAN_AGRI_REFERENCE_GUIDES,
+          ];
+          const target = combined.find((a) => a.id === initialArticleId);
           if (target) setActiveArticle(target);
         }
-      })
-      .catch(() => {
-        if (!mounted) return;
-        try {
-          const cached = localStorage.getItem(OFFLINE_GUIDES_CACHE_KEY);
-          if (cached) {
-            const parsed = JSON.parse(cached) as Article[];
-            setArticles(parsed);
-            if (initialArticleId) {
-              const target = parsed.find((a) => a.id === initialArticleId);
-              if (target) setActiveArticle(target);
-            }
-          } else {
-            setArticles([]);
-          }
-        } catch {
-          setArticles([]);
-        }
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
+      } catch {
+        setPublishedArticles([]);
+      }
+    } finally {
+      setLoading(false);
+    }
   }, [initialArticleId]);
+
+  useEffect(() => {
+    void loadArticles();
+  }, [loadArticles]);
 
   useEffect(() => {
     if (!firebaseUser) {
@@ -87,15 +116,26 @@ export const KnowledgeCenterPage: React.FC = () => {
       .catch(() => {});
   }, [firebaseUser]);
 
-  const bookmarkedIds = useMemo(
-    () => new Set(bookmarks.map((b) => b.articleId)),
-    [bookmarks]
-  );
+  const allGuides = useMemo<KnowledgeGuide[]>(() => {
+    const publishedIds = new Set(publishedArticles.map((a) => a.id));
+    const uniqueReference = KENYAN_AGRI_REFERENCE_GUIDES.filter((r) => !publishedIds.has(r.id));
+    return [...publishedArticles, ...uniqueReference];
+  }, [publishedArticles]);
+
+  const bookmarkedIds = useMemo(() => {
+    const ids = new Set<string>(bookmarks.map((b) => b.articleId));
+    for (const refId of localSavedIds) {
+      ids.add(refId);
+    }
+    return ids;
+  }, [bookmarks, localSavedIds]);
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return articles.filter((a) => {
+    return allGuides.filter((a) => {
       if (sectionFilter !== 'all' && a.section !== sectionFilter) return false;
+      if (sourceFilter === 'published' && isReferenceGuide(a)) return false;
+      if (sourceFilter === 'reference' && !isReferenceGuide(a)) return false;
       if (savedOnly && (!a.id || !bookmarkedIds.has(a.id))) return false;
       if (
         q &&
@@ -108,21 +148,40 @@ export const KnowledgeCenterPage: React.FC = () => {
       }
       return true;
     });
-  }, [articles, sectionFilter, savedOnly, searchTerm, bookmarkedIds]);
+  }, [allGuides, sectionFilter, sourceFilter, savedOnly, searchTerm, bookmarkedIds]);
 
   const relatedArticles = useMemo(() => {
     if (!activeArticle) return [];
-    return articles
+    return allGuides
       .filter((a) => a.id !== activeArticle.id && a.section === activeArticle.section)
       .slice(0, 3);
-  }, [articles, activeArticle]);
+  }, [allGuides, activeArticle]);
 
-  const handleToggleBookmark = async (article: Article) => {
-    if (!firebaseUser) {
-      showToast('info', 'Sign in to save bookmarks across devices');
+  const handleToggleBookmark = async (article: KnowledgeGuide) => {
+    if (!article.id) return;
+
+    if (isReferenceGuide(article) || article.id.startsWith('ref-')) {
+      const next = localSavedIds.includes(article.id)
+        ? localSavedIds.filter((id) => id !== article.id)
+        : [...localSavedIds, article.id];
+      setLocalSavedIds(next);
+      try {
+        localStorage.setItem(LOCAL_REF_BOOKMARKS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+      showToast(
+        'success',
+        next.includes(article.id) ? 'Saved on this device' : 'Removed from saved guides'
+      );
       return;
     }
-    if (!article.id) return;
+
+    if (!firebaseUser) {
+      showToast('info', 'Sign in to save published guides across devices');
+      return;
+    }
+
     try {
       const existing = bookmarks.find((b) => b.articleId === article.id);
       const saved = await toggleBookmark(firebaseUser.uid, article, existing);
@@ -132,6 +191,13 @@ export const KnowledgeCenterPage: React.FC = () => {
     } catch (err) {
       showToast('error', 'Bookmark failed', formatFriendlyError(err));
     }
+  };
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setSectionFilter('all');
+    setSourceFilter('all');
+    setSavedOnly(false);
   };
 
   return (
@@ -145,8 +211,8 @@ export const KnowledgeCenterPage: React.FC = () => {
             Practical Agronomy, Livestock, Pest &amp; Soil Guides
           </h1>
           <p className="mt-1.5 text-sm text-slate-600 max-w-2xl">
-            Searchable field guides published by Mkulima Smart administrators and cached for
-            low-connectivity areas. Bookmark resources to revisit during planting and harvest.
+            Written for Kenyan farmers, agriculture students, and extension seekers. Browse verified
+            reference manuals and platform guides cached locally for field access.
           </p>
         </div>
 
@@ -160,6 +226,23 @@ export const KnowledgeCenterPage: React.FC = () => {
         )}
       </div>
 
+      {loadError && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadArticles()}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0E3A26] hover:underline"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Controls */}
       <div className="mt-6 space-y-4">
         <div className="flex flex-col sm:flex-row gap-3">
@@ -169,25 +252,38 @@ export const KnowledgeCenterPage: React.FC = () => {
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search crops, fall armyworm, dairy, mastitis, soil pH..."
+              placeholder="Search crops, seasonal calendar, fall armyworm, dairy, mastitis, soil pH..."
               className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-sm focus:border-[#1A6B3C] focus:outline-none"
             />
           </div>
 
-          {firebaseUser && (
-            <button
-              type="button"
-              onClick={() => setSavedOnly((v) => !v)}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
-                savedOnly
-                  ? 'border-[#0E3A26] bg-[#0E3A26] text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <BookmarkIcon className="w-4 h-4" />
-              Saved ({bookmarks.length})
-            </button>
-          )}
+          <select
+            aria-label="Filter by guide source"
+            value={sourceFilter}
+            onChange={(e) =>
+              setSourceFilter(e.target.value as 'all' | 'published' | 'reference')
+            }
+            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#1A6B3C] focus:outline-none"
+          >
+            <option value="all">All Guides ({allGuides.length})</option>
+            <option value="published">Admin Published ({publishedArticles.length})</option>
+            <option value="reference">
+              Agronomy Reference ({KENYAN_AGRI_REFERENCE_GUIDES.length})
+            </option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setSavedOnly((v) => !v)}
+            className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+              savedOnly
+                ? 'border-[#0E3A26] bg-[#0E3A26] text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <BookmarkIcon className="w-4 h-4" />
+            Saved ({bookmarkedIds.size})
+          </button>
         </div>
 
         {/* Section Tabs */}
@@ -223,73 +319,83 @@ export const KnowledgeCenterPage: React.FC = () => {
       {/* Article Cards */}
       {loading ? (
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-52 rounded-xl bg-white border border-[#dce4de] animate-pulse" />
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="h-60 rounded-xl bg-white border border-[#dce4de] animate-pulse" />
           ))}
-        </div>
-      ) : articles.length === 0 ? (
-        <div className="mt-10 rounded-xl bg-white border border-[#dce4de] p-10 text-center">
-          <BookOpen className="w-9 h-9 text-slate-400 mx-auto mb-2" />
-          <h3 className="text-base font-bold text-[#17201b]">No Knowledge Guides Published Yet</h3>
-          <p className="mt-1 text-sm text-slate-600 max-w-md mx-auto">
-            Published crop, livestock, pest control, and soil guides authored by administrators will
-            appear here.
-          </p>
-          {isAdmin && (
-            <Link
-              to="/dashboard/admin"
-              className="mt-4 inline-flex items-center rounded-lg bg-[#0E3A26] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C]"
-            >
-              Publish First Guide in Admin Panel
-            </Link>
-          )}
         </div>
       ) : filtered.length === 0 ? (
         <div className="mt-10 rounded-xl bg-white border border-[#dce4de] p-10 text-center">
           <BookOpen className="w-9 h-9 text-slate-400 mx-auto mb-2" />
           <h3 className="text-base font-bold text-[#17201b]">No matching agricultural guides</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Adjust your search keywords or select another knowledge category.
+            {sourceFilter === 'published' && publishedArticles.length === 0
+              ? 'No admin-authored articles have been published yet. Switch to All Guides or Reference Library to read the Kenyan agronomy manuals.'
+              : 'Adjust your search keywords, topic tab, or source filter.'}
           </p>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-[#0E3A26] px-4 py-2 text-xs font-semibold text-[#0E3A26] hover:bg-[#e9f2ec]"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Show All Guides
+          </button>
         </div>
       ) : (
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((article) => {
             const isBookmarked = Boolean(article.id && bookmarkedIds.has(article.id));
+            const coverUrl = sanitizeImageUrl(article.imageUrl, '');
+            const refFlag = isReferenceGuide(article);
             return (
               <article
                 key={article.id}
-                className="rounded-xl bg-white border border-[#dce4de] p-5 flex flex-col justify-between hover:border-[#1A6B3C] transition-colors"
+                className="rounded-xl bg-white border border-[#dce4de] overflow-hidden flex flex-col justify-between hover:border-[#1A6B3C] transition-colors"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                    <span>
-                      {article.section} · {article.topic}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleBookmark(article)}
-                      aria-label={isBookmarked ? 'Remove bookmark' : 'Save bookmark'}
-                      className={`p-1 rounded ${
-                        isBookmarked ? 'text-[#1A6B3C]' : 'text-slate-400 hover:text-[#1A6B3C]'
-                      }`}
-                    >
-                      <BookmarkIcon
-                        className="w-4 h-4"
-                        fill={isBookmarked ? 'currentColor' : 'none'}
+                  {coverUrl && (
+                    <div className="aspect-[16/9] bg-slate-100 overflow-hidden border-b border-[#dce4de]">
+                      <SafeImage
+                        src={coverUrl}
+                        alt={article.title}
+                        className="w-full h-full object-cover"
                       />
-                    </button>
-                  </div>
+                    </div>
+                  )}
+                  <div className="p-5 pb-0">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <span className="truncate">
+                        {article.section} · {article.topic}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleBookmark(article)}
+                        aria-label={isBookmarked ? 'Remove bookmark' : 'Save bookmark'}
+                        className={`p-1 rounded ${
+                          isBookmarked ? 'text-[#1A6B3C]' : 'text-slate-400 hover:text-[#1A6B3C]'
+                        }`}
+                      >
+                        <BookmarkIcon
+                          className="w-4 h-4"
+                          fill={isBookmarked ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                    </div>
 
-                  <h2 className="mt-2 text-lg font-bold text-[#17201b] leading-snug">
-                    {article.title}
-                  </h2>
-                  <p className="mt-2 text-sm text-slate-600 line-clamp-3 leading-relaxed">
-                    {article.summary}
-                  </p>
+                    <div className="mt-1.5 text-[11px] font-medium text-[#1A6B3C]">
+                      {refFlag ? `Reference Library · ${article.audienceLabel}` : 'Published Guide'}
+                    </div>
+
+                    <h2 className="mt-1 text-lg font-bold text-[#17201b] leading-snug">
+                      {article.title}
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-600 line-clamp-3 leading-relaxed">
+                      {article.summary}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                <div className="m-5 mb-5 mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1 text-slate-500 font-mono-tabular">
                     <Clock className="w-3.5 h-3.5" />
                     {article.readTimeMinutes} min read
@@ -319,6 +425,7 @@ export const KnowledgeCenterPage: React.FC = () => {
             <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 bg-[#f7f9f7]">
               <div className="text-xs font-medium text-[#1A6B3C]">
                 {activeArticle.section} · {activeArticle.topic}
+                {isReferenceGuide(activeArticle) && ` · ${activeArticle.audienceLabel}`}
               </div>
               <button
                 type="button"
@@ -340,9 +447,36 @@ export const KnowledgeCenterPage: React.FC = () => {
                 </p>
               </div>
 
+              {sanitizeImageUrl(activeArticle.imageUrl, '') && (
+                <div className="aspect-[16/9] max-h-72 rounded-xl overflow-hidden border border-[#dce4de] bg-slate-100">
+                  <SafeImage
+                    src={sanitizeImageUrl(activeArticle.imageUrl, '')}
+                    alt={activeArticle.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
               <p className="text-sm font-medium text-slate-700 bg-[#f7f9f7] rounded-lg p-4 border border-[#dce4de]">
                 {activeArticle.summary}
               </p>
+
+              {isReferenceGuide(activeArticle) && activeArticle.keyTakeaways.length > 0 && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4">
+                  <h3 className="text-sm font-bold text-emerald-950 mb-2">Key Field Takeaways</h3>
+                  <ul className="space-y-1.5">
+                    {activeArticle.keyTakeaways.map((point) => (
+                      <li
+                        key={point}
+                        className="flex items-start gap-2 text-sm text-emerald-950 leading-relaxed"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#1A6B3C] shrink-0 mt-0.5" />
+                        <span>{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
                 {activeArticle.content}

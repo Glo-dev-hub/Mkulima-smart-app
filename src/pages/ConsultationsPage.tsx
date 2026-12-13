@@ -1,6 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, MessageSquare, Send, ShieldCheck, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  Award,
+  Lock,
+  MessageSquare,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -12,35 +20,58 @@ import {
   listVerifiedExperts,
   updateConsultationStatus,
 } from '../services/firestoreService';
-import { uploadImageToStorage } from '../services/storageService';
+import {
+  MediaUploadProgress,
+  confirmUploadedAssets,
+  isPrivateSupabaseMediaUrl,
+  resolvePrivateMediaUrls,
+  rollbackUploadedAssets,
+  uploadMultipleImagesToSupabase,
+} from '../services/supabaseMediaService';
 import {
   CONSULTATION_TOPICS,
   Consultation,
   ConsultationResponse,
+  ConsultationStatus,
   ExpertProfile,
   KENYA_COUNTIES,
 } from '../types';
 import { formatFirestoreDate, sanitizeImageUrl } from '../utils/formatters';
 import { formatFriendlyError } from '../firebase/errors';
 import { SafeImage } from '../components/SafeImage';
+import { ImageUploader } from '../components/ImageUploader';
+
+const STATUS_STEPS: ConsultationStatus[] = [
+  'Pending',
+  'Assigned',
+  'In Progress',
+  'Answered',
+  'Closed',
+];
 
 export const ConsultationsPage: React.FC = () => {
   const { firebaseUser, userAccount, isAdmin, isVerifiedExpert } = useAuth();
   const { showToast } = useToast();
+  const threadRef = useRef<HTMLDivElement>(null);
 
   const [experts, setExperts] = useState<ExpertProfile[]>([]);
   const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [selected, setSelected] = useState<Consultation | null>(null);
   const [responses, setResponses] = useState<ConsultationResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // New question form
   const [topic, setTopic] = useState(CONSULTATION_TOPICS[0]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [county, setCounty] = useState(userAccount?.county || 'Nakuru');
+  const [existingPhotoUrls, setExistingPhotoUrls] = useState<string[]>([]);
   const [photos, setPhotos] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<MediaUploadProgress | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [resolvedImageMap, setResolvedImageMap] = useState<Record<string, string>>({});
+  const [loadingAttachments, setLoadingAttachments] = useState(false);
 
   // Reply box
   const [replyText, setReplyText] = useState('');
@@ -48,6 +79,7 @@ export const ConsultationsPage: React.FC = () => {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const exp = await listVerifiedExperts().catch(() => []);
       setExperts(exp);
@@ -61,6 +93,8 @@ export const ConsultationsPage: React.FC = () => {
       } else {
         setConsultations([]);
       }
+    } catch {
+      setLoadError('Could not load consultations right now. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -76,15 +110,36 @@ export const ConsultationsPage: React.FC = () => {
 
   const openThread = async (item: Consultation) => {
     setSelected(item);
+    setResolvedImageMap({});
+    setTimeout(() => {
+      if (window.innerWidth < 1024 && threadRef.current) {
+        threadRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+
     if (!item.id) return;
     try {
-      const msgs = await listConsultationResponses(
-        item.id,
-        !isAdmin && !isVerifiedExpert ? item.farmerId : undefined
-      );
+      const hasPrivateUrls = (item.imageUrls || []).some((u) => isPrivateSupabaseMediaUrl(u));
+      if (hasPrivateUrls) {
+        setLoadingAttachments(true);
+      }
+
+      const [msgs, signedMap] = await Promise.all([
+        listConsultationResponses(
+          item.id,
+          !isAdmin && !isVerifiedExpert ? item.farmerId : undefined
+        ),
+        item.imageUrls && item.imageUrls.length > 0
+          ? resolvePrivateMediaUrls(item.id, item.imageUrls).catch(() => ({}))
+          : Promise.resolve({}),
+      ]);
+
       setResponses(msgs);
+      setResolvedImageMap(signedMap);
     } catch (err) {
       showToast('error', 'Could not load responses', formatFriendlyError(err));
+    } finally {
+      setLoadingAttachments(false);
     }
   };
 
@@ -99,14 +154,18 @@ export const ConsultationsPage: React.FC = () => {
       return;
     }
     setSubmitting(true);
+    setUploadProgress(null);
+    const uploadedAssetIds: string[] = [];
     try {
-      const imageUrls: string[] = [];
-      for (const file of photos.slice(0, 3)) {
-        const url = await uploadImageToStorage('consultations', firebaseUser.uid, file);
-        imageUrls.push(url);
-      }
+      const uploaded = await uploadMultipleImagesToSupabase(
+        'consultation',
+        photos.slice(0, 3),
+        setUploadProgress
+      );
+      uploadedAssetIds.push(...uploaded.map((u) => u.assetId));
+      const imageUrls = [...existingPhotoUrls, ...uploaded.map((u) => u.canonicalUrl)].slice(0, 3);
 
-      await createConsultation({
+      const consultationId = await createConsultation({
         farmerId: firebaseUser.uid,
         farmerName: userAccount?.fullName || firebaseUser.displayName || 'Farmer',
         county,
@@ -116,15 +175,28 @@ export const ConsultationsPage: React.FC = () => {
         imageUrls,
       });
 
+      if (uploadedAssetIds.length > 0) {
+        await confirmUploadedAssets({
+          assetIds: uploadedAssetIds,
+          entityType: 'consultation',
+          entityId: consultationId,
+        });
+      }
+
       setTitle('');
       setDescription('');
+      setExistingPhotoUrls([]);
       setPhotos([]);
       showToast('success', 'Consultation submitted', 'Your question is now Pending expert review.');
       await loadData();
     } catch (err) {
+      if (uploadedAssetIds.length > 0) {
+        await rollbackUploadedAssets(uploadedAssetIds);
+      }
       showToast('error', 'Submission failed', formatFriendlyError(err));
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
     }
   };
 
@@ -157,6 +229,9 @@ export const ConsultationsPage: React.FC = () => {
           selected.farmerId,
           selected.title
         );
+        setSelected((prev) =>
+          prev && prev.id === selected.id ? { ...prev, status: 'Answered' } : prev
+        );
       }
 
       setReplyText('');
@@ -186,6 +261,8 @@ export const ConsultationsPage: React.FC = () => {
     }
   };
 
+  const selectedStepIndex = selected ? STATUS_STEPS.indexOf(selected.status) : -1;
+
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
       <div className="pb-6 border-b border-[#dce4de]">
@@ -197,9 +274,26 @@ export const ConsultationsPage: React.FC = () => {
         </h1>
         <p className="mt-1.5 text-sm text-slate-600 max-w-2xl">
           Submit crop pest, disease, soil, or livestock questions with field photos. Consultations
-          are private between you, verified experts, and administrators.
+          and uploaded attachments remain private between you, verified experts, and administrators.
         </p>
       </div>
+
+      {loadError && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0E3A26] hover:underline"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left: Submit Question & Verified Experts */}
@@ -285,26 +379,16 @@ export const ConsultationsPage: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Attach Photos (Up to 3, max 5MB each)
-                  </label>
-                  <label className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3.5 py-2.5 text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
-                    <Upload className="w-4 h-4 text-[#1A6B3C]" />
-                    <span>
-                      {photos.length > 0
-                        ? `${photos.length} photo(s) selected`
-                        : 'Select leaf, pest, or soil photos'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 3))}
-                    />
-                  </label>
-                </div>
+                <ImageUploader
+                  label="Attach Private Field Photos (Up to 3)"
+                  maxFiles={3}
+                  existingUrls={existingPhotoUrls}
+                  onChangeExistingUrls={setExistingPhotoUrls}
+                  pendingFiles={photos}
+                  onChangePendingFiles={setPhotos}
+                  uploading={submitting}
+                  uploadProgress={uploadProgress}
+                />
 
                 <button
                   type="submit"
@@ -415,7 +499,10 @@ export const ConsultationsPage: React.FC = () => {
           </div>
 
           {selected && (
-            <div className="rounded-xl bg-white border border-[#dce4de] p-6 space-y-4">
+            <div
+              ref={threadRef}
+              className="rounded-xl bg-white border border-[#dce4de] p-6 space-y-4"
+            >
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
                   <div className="text-xs text-slate-500">
@@ -435,19 +522,64 @@ export const ConsultationsPage: React.FC = () => {
                 )}
               </div>
 
+              {/* 5-step progress indicator */}
+              <div className="grid grid-cols-5 gap-1.5 py-2">
+                {STATUS_STEPS.map((step, idx) => {
+                  const completed = selectedStepIndex >= idx;
+                  const isCurrent = selected.status === step;
+                  return (
+                    <div key={step} className="space-y-1">
+                      <div
+                        className={`h-1.5 rounded-full transition-colors ${
+                          completed ? 'bg-[#1A6B3C]' : 'bg-slate-200'
+                        }`}
+                      />
+                      <span
+                        className={`block text-[10px] sm:text-[11px] truncate ${
+                          isCurrent
+                            ? 'font-bold text-[#0E3A26]'
+                            : completed
+                            ? 'font-medium text-slate-700'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {step}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
               <p className="text-sm text-slate-700 whitespace-pre-line">{selected.description}</p>
 
               {selected.imageUrls && selected.imageUrls.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {selected.imageUrls.map((url, idx) => (
-                    <div key={`${url}-${idx}`} className="aspect-[4/3] rounded-lg overflow-hidden border border-slate-200">
-                      <SafeImage
-                        src={sanitizeImageUrl(url, '')}
-                        alt={`Consultation attachment ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  ))}
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <Lock className="w-3.5 h-3.5 text-[#1A6B3C]" />
+                    <span>Protected field attachment — temporary signed access</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {selected.imageUrls.map((url, idx) => {
+                      const isPrivate = isPrivateSupabaseMediaUrl(url);
+                      const displayUrl = isPrivate ? resolvedImageMap[url] || '' : url;
+                      return (
+                        <div
+                          key={`${url}-${idx}`}
+                          className="aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 bg-slate-50"
+                        >
+                          {isPrivate && loadingAttachments && !displayUrl ? (
+                            <div className="w-full h-full animate-pulse bg-slate-100" />
+                          ) : (
+                            <SafeImage
+                              src={sanitizeImageUrl(displayUrl, '')}
+                              alt={`Consultation attachment ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

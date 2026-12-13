@@ -2,12 +2,58 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  for (const [key, value] of Object.entries(env)) {
+    if (!(key in process.env)) {
+      process.env[key] = value;
+    }
+  }
+
   return {
     plugins: [
+      {
+        name: 'local-api-media-dev',
+        apply: 'serve',
+        configureServer(server) {
+          const routeMap: Record<string, string> = {
+            '/api/media/sign-upload': '/api/media/sign-upload.ts',
+            '/api/media/confirm': '/api/media/confirm.ts',
+            '/api/media/delete': '/api/media/delete.ts',
+            '/api/media/sign-read': '/api/media/sign-read.ts',
+            '/api/media/list': '/api/media/list.ts',
+          };
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url || '').split('?')[0];
+            const targetModule = routeMap[urlPath];
+            if (!targetModule) {
+              next();
+              return;
+            }
+            void (async () => {
+              try {
+                const mod = (await server.ssrLoadModule(targetModule)) as {
+                  default: (r: unknown, s: unknown) => Promise<void>;
+                };
+                await mod.default(req, res);
+              } catch (err) {
+                if (!res.headersSent) {
+                  res.statusCode = 500;
+                  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                  res.end(
+                    JSON.stringify({
+                      error: err instanceof Error ? err.message : 'Local API route error',
+                    })
+                  );
+                }
+              }
+            })();
+          });
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({
@@ -49,6 +95,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
