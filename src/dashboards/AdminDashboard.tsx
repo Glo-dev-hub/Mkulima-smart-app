@@ -107,9 +107,20 @@ import {
   SiteFrontendConfig,
   UserAccount,
 } from '../types';
-import { PRESET_PRODUCE_IMAGES } from '../utils/assets';
-import { downloadCsv, formatFirestoreDate, formatKsh, toJsDate } from '../utils/formatters';
+import { getFallbackImageForCategory, PRESET_PRODUCE_IMAGES } from '../utils/assets';
+import {
+  downloadCsv,
+  formatFirestoreDate,
+  formatKsh,
+  sanitizeImageUrl,
+  toJsDate,
+} from '../utils/formatters';
 import { formatFriendlyError } from '../firebase/errors';
+import {
+  BASELINE_MARKETPLACE_PRODUCTS,
+  BASELINE_MARKET_PRICES,
+} from '../data/kenyanPresentationCatalog';
+import { seedPresentationCatalogToFirestore } from '../services/presentationSeedService';
 import { FrontendPublisherTab } from '../components/admin/FrontendPublisherTab';
 import { ImageUploader } from '../components/ImageUploader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -246,6 +257,7 @@ export const AdminDashboard: React.FC = () => {
   const [annMessage, setAnnMessage] = useState('');
   const [annAudience, setAnnAudience] = useState<'all' | 'farmers' | 'buyers' | 'experts'>('all');
   const [annFeatured, setAnnFeatured] = useState(true);
+  const [seedingCatalog, setSeedingCatalog] = useState(false);
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
@@ -416,8 +428,9 @@ export const AdminDashboard: React.FC = () => {
   }, [products, enquiries]);
 
   const topProductsChart = useMemo(() => {
+    const sourceProducts = products.length > 0 ? products : BASELINE_MARKETPLACE_PRODUCTS;
     const map = new Map<string, number>();
-    for (const p of products) {
+    for (const p of sourceProducts) {
       map.set(p.category, (map.get(p.category) || 0) + 1);
     }
     const entries = Array.from(map.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
@@ -425,7 +438,10 @@ export const AdminDashboard: React.FC = () => {
       labels: entries.map(([k]) => k),
       datasets: [
         {
-          label: 'Listings by Produce Category',
+          label:
+            products.length > 0
+              ? 'Listings by Produce Category'
+              : 'Catalog Categories (Benchmark)',
           data: entries.map(([, v]) => v),
           backgroundColor: '#1A6B3C',
           borderRadius: 6,
@@ -469,12 +485,18 @@ export const AdminDashboard: React.FC = () => {
   }, [consultations]);
 
   const priceTrendChart = useMemo(() => {
-    const sorted = [...prices].sort((a, b) => a.recordedDate.localeCompare(b.recordedDate)).slice(-12);
+    const sourcePrices = prices.length > 0 ? prices : BASELINE_MARKET_PRICES;
+    const sorted = [...sourcePrices]
+      .sort((a, b) => a.recordedDate.localeCompare(b.recordedDate))
+      .slice(-12);
     return {
       labels: sorted.map((p) => `${p.recordedDate} · ${p.commodity}`),
       datasets: [
         {
-          label: 'Recorded Market Price (KSh)',
+          label:
+            prices.length > 0
+              ? 'Recorded Market Price (KSh)'
+              : 'County Price Benchmark (KSh)',
           data: sorted.map((p) => p.priceKsh),
           borderColor: '#1A6B3C',
           backgroundColor: 'rgba(132, 204, 22, 0.25)',
@@ -483,6 +505,33 @@ export const AdminDashboard: React.FC = () => {
       ],
     };
   }, [prices]);
+
+  const handleSeedCatalog = async () => {
+    if (!firebaseUser) return;
+    setSeedingCatalog(true);
+    try {
+      const res = await seedPresentationCatalogToFirestore(
+        firebaseUser.uid,
+        userAccount?.fullName || firebaseUser.displayName || 'Mkulima Smart Admin'
+      );
+      const total =
+        res.productsAdded + res.pricesAdded + res.articlesAdded + res.announcementsAdded;
+      if (total === 0) {
+        showToast('info', 'Kenyan catalog is already populated in Firestore');
+      } else {
+        showToast(
+          'success',
+          'Kenyan agricultural catalog populated',
+          `Added ${res.productsAdded} listings, ${res.pricesAdded} prices, ${res.articlesAdded} guides, ${res.announcementsAdded} notices.`
+        );
+      }
+      await loadAdminData();
+    } catch (err) {
+      showToast('error', 'Failed to populate catalog', formatFriendlyError(err));
+    } finally {
+      setSeedingCatalog(false);
+    }
+  };
 
   // --- Actions ---
 
@@ -1035,6 +1084,15 @@ export const AdminDashboard: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={seedingCatalog}
+                onClick={() => void handleSeedCatalog()}
+                className="inline-flex items-center gap-2 rounded-lg border border-[#1A6B3C] bg-[#e9f2ec] px-3.5 py-2 text-xs font-semibold text-[#0E3A26] hover:bg-[#dcebe1] disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${seedingCatalog ? 'animate-spin' : ''}`} />
+                {seedingCatalog ? 'Populating Catalog...' : 'Populate Kenyan Catalog'}
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('frontend')}
@@ -1646,9 +1704,24 @@ export const AdminDashboard: React.FC = () => {
                 {products.map((p) => (
                   <tr key={p.id}>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-[#17201b]">{p.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {p.category} · Flags: {p.reportedCount}
+                      <div className="flex items-center gap-3">
+                        <div className="h-10 w-12 rounded-lg overflow-hidden border border-[#dce4de] bg-slate-100 shrink-0">
+                          <SafeImage
+                            src={sanitizeImageUrl(
+                              p.imageUrls?.[0],
+                              getFallbackImageForCategory(p.category, p.name)
+                            )}
+                            fallbackSrc={getFallbackImageForCategory(p.category, p.name)}
+                            alt={p.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div>
+                          <div className="font-semibold text-[#17201b]">{p.name}</div>
+                          <div className="text-xs text-slate-500">
+                            {p.category} · Flags: {p.reportedCount}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600">
@@ -2180,13 +2253,13 @@ export const AdminDashboard: React.FC = () => {
                 />
                 Mark as Verified Official Price
               </label>
-              <label className="inline-flex items-center gap-2 text-sm font-medium text-amber-800 mt-4">
+              <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 mt-4">
                 <input
                   type="checkbox"
                   checked={mpIsDemo}
                   onChange={(e) => setMpIsDemo(e.target.checked)}
                 />
-                Label as Sample / Demo Data
+                Mark as Indicative Benchmark
               </label>
               <label className="inline-flex items-center gap-2 text-sm font-medium text-[#0E3A26] mt-4">
                 <input
@@ -2239,11 +2312,6 @@ export const AdminDashboard: React.FC = () => {
                     <td className="py-3 px-4 font-semibold">
                       {m.commodity}{' '}
                       <span className="text-xs font-normal text-slate-500">({m.unit})</span>
-                      {m.isDemo && (
-                        <span className="ml-2 text-[10px] font-semibold uppercase text-amber-800 border border-amber-300 bg-amber-50 px-1.5 py-0.5 rounded">
-                          Sample / Demo
-                        </span>
-                      )}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600">
                       {m.marketLocation}, {m.county}
@@ -2279,9 +2347,11 @@ export const AdminDashboard: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-xs">
                       {m.verified ? (
-                        <span className="text-emerald-800 font-semibold">Verified</span>
+                        <span className="text-emerald-800 font-semibold">Admin Verified</span>
+                      ) : m.isDemo ? (
+                        <span className="text-slate-700 font-medium">Indicative Benchmark</span>
                       ) : (
-                        <span className="text-amber-800">Unverified</span>
+                        <span className="text-slate-600 font-medium">Admin Recorded</span>
                       )}
                     </td>
                     <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">

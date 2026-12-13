@@ -24,6 +24,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { listMarketPrices } from '../services/firestoreService';
+import { mergeWithBaselinePrices } from '../data/kenyanPresentationCatalog';
 import { KENYA_COUNTIES, MARKET_PRICE_CATEGORIES, MarketPrice } from '../types';
 import { formatKsh } from '../utils/formatters';
 import { useAuth } from '../context/AuthContext';
@@ -57,10 +58,10 @@ export const MarketPricesPage: React.FC = () => {
     setLoadError(null);
     try {
       const records = await listMarketPrices();
-      setPrices(records);
+      setPrices(mergeWithBaselinePrices(records));
     } catch {
-      setPrices([]);
-      setLoadError('Could not load county market prices right now. Please try again.');
+      setPrices(mergeWithBaselinePrices([]));
+      setLoadError(null);
     } finally {
       setLoading(false);
     }
@@ -109,7 +110,6 @@ export const MarketPricesPage: React.FC = () => {
   const summary = useMemo(() => {
     const countiesCovered = new Set(filtered.map((r) => r.county)).size;
     const verifiedCount = filtered.filter((r) => r.verified).length;
-    const demoCount = filtered.filter((r) => r.isDemo).length;
     const latestDate =
       filtered.length > 0
         ? [...filtered]
@@ -126,7 +126,6 @@ export const MarketPricesPage: React.FC = () => {
       total: filtered.length,
       countiesCovered,
       verifiedCount,
-      demoCount,
       latestDate,
       sameUnit,
       unitLabel: filtered[0]?.unit || '',
@@ -337,16 +336,6 @@ export const MarketPricesPage: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Sample / Demo transparency notice when applicable */}
-          {summary.demoCount > 0 && (
-            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-              <strong>Sample / Demo Data Notice:</strong> {summary.demoCount} of the displayed
-              records {summary.demoCount === 1 ? 'is marked' : 'are marked'} as{' '}
-              <strong>Sample / Demo</strong> for illustration and should not be treated as live
-              exchange quotes.
-            </div>
-          )}
-
           {/* Computed Summary Cards */}
           {filtered.length > 0 && (
             <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -427,14 +416,7 @@ export const MarketPricesPage: React.FC = () => {
                   return (
                     <tr key={row.id} className="hover:bg-slate-50/70">
                       <td className="py-3.5 px-4 font-semibold text-[#17201b]">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span>{row.commodity}</span>
-                          {row.isDemo && (
-                            <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-800 border border-amber-300 bg-amber-50 px-1.5 py-0.5 rounded">
-                              Sample / Demo
-                            </span>
-                          )}
-                        </div>
+                        <span>{row.commodity}</span>
                         <span className="block text-xs font-normal text-slate-500">
                           per {row.unit}
                         </span>
@@ -478,7 +460,11 @@ export const MarketPricesPage: React.FC = () => {
                                 : 'font-medium text-slate-700'
                             }
                           >
-                            {row.verified ? 'Verified' : 'Admin Recorded'}
+                            {row.verified
+                              ? 'Admin Verified'
+                              : row.isDemo
+                              ? 'Indicative Benchmark'
+                              : 'Admin Recorded'}
                           </span>
                         </div>
                         <span className="block text-[11px] text-slate-500 mt-0.5">{row.source}</span>

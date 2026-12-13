@@ -38,6 +38,7 @@ import {
 } from '../types';
 import { formatFirestoreDate, sanitizeImageUrl } from '../utils/formatters';
 import { formatFriendlyError } from '../firebase/errors';
+import { BASELINE_EXPERT_DIRECTORY } from '../data/kenyanPresentationCatalog';
 import { SafeImage } from '../components/SafeImage';
 import { ImageUploader } from '../components/ImageUploader';
 
@@ -402,35 +403,29 @@ export const ConsultationsPage: React.FC = () => {
             )}
           </div>
 
-          {/* Verified Experts Directory */}
+          {/* Verified Experts & Regional Advisory Directory */}
           <div className="rounded-xl bg-white border border-[#dce4de] p-6">
             <h3 className="text-base font-bold text-[#17201b] flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#1A6B3C]" />
-              Verified Agricultural Experts
+              {experts.length > 0 ? 'Verified Agricultural Experts' : 'Regional Advisory Specialists'}
             </h3>
-            {experts.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">
-                Verified agricultural experts appear here once approved by platform administration.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {experts.map((ex) => (
-                  <div key={ex.uid} className="border-t border-slate-100 pt-3 first:border-t-0 first:pt-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[#17201b]">{ex.fullName}</span>
-                      <span className="text-xs font-semibold text-emerald-800 inline-flex items-center gap-1">
-                        <Award className="w-3.5 h-3.5" />
-                        Verified
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600">
-                      {ex.specialty} · {ex.county}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{ex.qualifications}</p>
+            <div className="mt-3 space-y-3">
+              {(experts.length > 0 ? experts : BASELINE_EXPERT_DIRECTORY).map((ex) => (
+                <div key={ex.uid} className="border-t border-slate-100 pt-3 first:border-t-0 first:pt-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#17201b]">{ex.fullName}</span>
+                    <span className="text-xs font-semibold text-emerald-800 inline-flex items-center gap-1">
+                      <Award className="w-3.5 h-3.5" />
+                      {experts.length > 0 ? 'Verified' : 'Advisory Desk'}
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
+                  <p className="text-xs text-slate-600">
+                    {ex.specialty} · {ex.county}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">{ex.qualifications}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 

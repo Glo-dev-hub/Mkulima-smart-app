@@ -25,6 +25,7 @@ import {
   listActiveAnnouncements,
   listFarmerConsultations,
   listFarmerProducts,
+  listMarketPrices,
   listSellerEnquiries,
   listUserNotifications,
   markNotificationRead,
@@ -47,6 +48,7 @@ import {
   Enquiry,
   FARMING_CATEGORIES,
   KENYA_COUNTIES,
+  MarketPrice,
   MEASUREMENT_UNITS,
   NotificationItem,
   PRODUCE_CATEGORIES,
@@ -59,6 +61,11 @@ import { SafeImage } from '../components/SafeImage';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImageUploader } from '../components/ImageUploader';
 import { getFallbackImageForCategory } from '../utils/assets';
+import {
+  mergeWithBaselineAnnouncements,
+  mergeWithBaselinePrices,
+} from '../data/kenyanPresentationCatalog';
+import { KENYAN_AGRI_REFERENCE_GUIDES } from '../data/kenyanAgriGuides';
 
 export const FarmerDashboard: React.FC = () => {
   const {
@@ -78,6 +85,7 @@ export const FarmerDashboard: React.FC = () => {
   const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [marketPrices, setMarketPrices] = useState<MarketPrice[]>([]);
 
   // Listing search/filter/pagination
   const [searchListing, setSearchListing] = useState('');
@@ -136,13 +144,19 @@ export const FarmerDashboard: React.FC = () => {
         listFarmerConsultations(firebaseUser.uid),
         listUserNotifications(firebaseUser.uid),
         listActiveAnnouncements(),
+        listMarketPrices(),
       ]);
-      const [prodRes, enqRes, conRes, notifRes, annRes] = results;
+      const [prodRes, enqRes, conRes, notifRes, annRes, priceRes] = results;
       setProducts(prodRes.status === 'fulfilled' ? prodRes.value : []);
       setEnquiries(enqRes.status === 'fulfilled' ? enqRes.value : []);
       setConsultations(conRes.status === 'fulfilled' ? conRes.value : []);
       setNotifications(notifRes.status === 'fulfilled' ? notifRes.value : []);
-      setAnnouncements(annRes.status === 'fulfilled' ? annRes.value : []);
+      setAnnouncements(
+        mergeWithBaselineAnnouncements(annRes.status === 'fulfilled' ? annRes.value : [])
+      );
+      setMarketPrices(
+        mergeWithBaselinePrices(priceRes.status === 'fulfilled' ? priceRes.value : [])
+      );
       if (results.some((r) => r.status === 'rejected')) {
         setLoadError('Some workspace data could not be loaded. Check your connection and retry.');
       }
@@ -652,6 +666,77 @@ export const FarmerDashboard: React.FC = () => {
               )}
             </div>
           </div>
+
+          {/* County Market Price Snapshot & Recommended Agronomy Guides */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 rounded-xl bg-white border border-[#dce4de] p-5">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h2 className="text-base font-bold text-[#17201b]">
+                  County Market Price Snapshot
+                </h2>
+                <Link to="/market-prices" className="text-xs font-semibold text-[#1A6B3C]">
+                  Compare All Markets →
+                </Link>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2 pr-3">Commodity</th>
+                      <th className="py-2 px-3">Market / County</th>
+                      <th className="py-2 pl-3 text-right">Price (KSh)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {[...marketPrices]
+                      .sort((a, b) => (a.county === profCounty ? -1 : b.county === profCounty ? 1 : 0))
+                      .slice(0, 5)
+                      .map((row) => (
+                        <tr key={row.id}>
+                          <td className="py-2.5 pr-3 font-semibold text-[#17201b]">
+                            {row.commodity}
+                            <span className="block text-[11px] font-normal text-slate-500">
+                              per {row.unit}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600">
+                            {row.marketLocation}, {row.county}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right font-mono-tabular font-bold text-[#0E3A26]">
+                            {formatKsh(row.priceKsh)}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-xl bg-white border border-[#dce4de] p-5">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h2 className="text-base font-bold text-[#17201b]">Field Agronomy Guides</h2>
+                <Link to="/knowledge" className="text-xs font-semibold text-[#1A6B3C]">
+                  All Guides →
+                </Link>
+              </div>
+              <div className="space-y-3">
+                {KENYAN_AGRI_REFERENCE_GUIDES.slice(0, 3).map((guide) => (
+                  <Link
+                    key={guide.id}
+                    to={`/knowledge?article=${encodeURIComponent(guide.id)}`}
+                    className="block border-t border-slate-100 pt-2.5 first:border-t-0 first:pt-0 hover:text-[#1A6B3C]"
+                  >
+                    <div className="text-[11px] font-medium text-[#1A6B3C]">
+                      {guide.section} · {guide.readTimeMinutes} min read
+                    </div>
+                    <div className="text-xs font-bold text-[#17201b] mt-0.5 line-clamp-1">
+                      {guide.title}
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -895,9 +980,9 @@ export const FarmerDashboard: React.FC = () => {
                         <SafeImage
                           src={sanitizeImageUrl(
                             prod.imageUrls?.[0],
-                            getFallbackImageForCategory(prod.category)
+                            getFallbackImageForCategory(prod.category, prod.name)
                           )}
-                          fallbackSrc={getFallbackImageForCategory(prod.category)}
+                          fallbackSrc={getFallbackImageForCategory(prod.category, prod.name)}
                           alt={prod.name}
                           className="w-full h-full object-cover"
                         />

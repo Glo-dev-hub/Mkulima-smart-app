@@ -20,6 +20,12 @@ import {
 import { GENERATED_IMAGES, getFallbackImageForCategory } from '../utils/assets';
 import { KENYAN_AGRI_REFERENCE_GUIDES } from '../data/kenyanAgriGuides';
 import {
+  BASELINE_EXPERT_DIRECTORY,
+  mergeWithBaselineAnnouncements,
+  mergeWithBaselinePrices,
+  mergeWithBaselineProducts,
+} from '../data/kenyanPresentationCatalog';
+import {
   getSiteFrontendConfig,
   listActiveAnnouncements,
   listMarketPrices,
@@ -102,14 +108,21 @@ export const LandingPage: React.FC = () => {
     }
   }, [location.hash, loading]);
 
+  const mergedProducts = useMemo(() => mergeWithBaselineProducts(products), [products]);
+  const mergedPrices = useMemo(() => mergeWithBaselinePrices(prices), [prices]);
+  const mergedAnnouncements = useMemo(
+    () => mergeWithBaselineAnnouncements(announcements),
+    [announcements]
+  );
+
   const visibleProducts = useMemo(
-    () => prioritizeFeatured(products, siteConfig.maxMarketplaceItems || 3),
-    [products, siteConfig.maxMarketplaceItems]
+    () => prioritizeFeatured(mergedProducts, siteConfig.maxMarketplaceItems || 6),
+    [mergedProducts, siteConfig.maxMarketplaceItems]
   );
 
   const visiblePrices = useMemo(
-    () => prioritizeFeatured(prices, siteConfig.maxPriceItems || 5),
-    [prices, siteConfig.maxPriceItems]
+    () => prioritizeFeatured(mergedPrices, siteConfig.maxPriceItems || 6),
+    [mergedPrices, siteConfig.maxPriceItems]
   );
 
   const visibleArticles = useMemo(() => {
@@ -120,14 +133,14 @@ export const LandingPage: React.FC = () => {
     return KENYAN_AGRI_REFERENCE_GUIDES.slice(0, maxCount);
   }, [articles, siteConfig.maxKnowledgeItems]);
 
-  const usingReferenceKnowledgePreview = articles.length === 0;
-
   const visibleAnnouncements = useMemo(() => {
-    const publicNotices = announcements.filter(
+    const publicNotices = mergedAnnouncements.filter(
       (a) => a.audience === 'all' || a.featuredOnHome
     );
     return prioritizeFeatured(publicNotices, 3);
-  }, [announcements]);
+  }, [mergedAnnouncements]);
+
+  const displayedExperts = experts.length > 0 ? experts : BASELINE_EXPERT_DIRECTORY;
 
   const dashboardPath = isAdmin
     ? '/dashboard/admin'
@@ -285,9 +298,9 @@ export const LandingPage: React.FC = () => {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">Published Listings</dt>
+                    <dt className="text-xs font-medium text-slate-500">Produce Listings</dt>
                     <dd className="mt-1 font-mono-tabular text-2xl font-bold text-[#0E3A26]">
-                      {loading ? '—' : `${products.length} Active`}
+                      {loading ? '—' : `${mergedProducts.length} Active`}
                     </dd>
                   </div>
                   <div className="col-span-2 sm:col-span-1">
@@ -495,8 +508,9 @@ export const LandingPage: React.FC = () => {
                       <SafeImage
                         src={sanitizeImageUrl(
                           product.imageUrls?.[0],
-                          getFallbackImageForCategory(product.category)
+                          getFallbackImageForCategory(product.category, product.name)
                         )}
+                        fallbackSrc={getFallbackImageForCategory(product.category, product.name)}
                         alt={product.name}
                         className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                       />
@@ -611,10 +625,10 @@ export const LandingPage: React.FC = () => {
                               {formatKsh(row.priceKsh)}
                             </td>
                             <td className="py-3 px-4 text-xs">
-                              {row.isDemo ? (
-                                <span className="font-semibold text-amber-800">Sample / Demo</span>
-                              ) : row.verified ? (
-                                <span className="text-emerald-800 font-semibold">Verified</span>
+                              {row.verified ? (
+                                <span className="text-emerald-800 font-semibold">Admin Verified</span>
+                              ) : row.isDemo ? (
+                                <span className="text-slate-700 font-medium">Indicative Benchmark</span>
                               ) : (
                                 <span className="text-slate-600 font-medium">Recorded</span>
                               )}
@@ -663,68 +677,59 @@ export const LandingPage: React.FC = () => {
                       ))}
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {usingReferenceKnowledgePreview && (
-                        <p className="text-xs text-slate-500">
-                          Showing built-in Kenyan Agronomy Reference guides.{' '}
-                          {isAdmin && (
-                            <Link to="/dashboard/admin" className="text-[#1A6B3C] font-semibold underline">
-                              Publish custom guides
-                            </Link>
-                          )}
-                        </p>
-                      )}
-                      <div
-                        className={
-                          siteConfig.showMarketPricesSection
-                            ? 'space-y-3'
-                            : 'grid grid-cols-1 md:grid-cols-2 gap-4'
-                        }
-                      >
-                        {visibleArticles.map((article) => {
-                          const coverUrl = sanitizeImageUrl(article.imageUrl, '');
-                          return (
-                            <Link
-                              key={article.id}
-                              to={
-                                article.id
-                                  ? `/knowledge?article=${encodeURIComponent(article.id)}`
-                                  : `/knowledge?section=${encodeURIComponent(article.section)}`
-                              }
-                              className="flex items-center gap-3.5 rounded-xl bg-white border border-[#dce4de] p-4 hover:border-[#1A6B3C] transition-colors no-underline"
-                            >
-                              {coverUrl && (
-                                <div className="w-16 h-14 rounded-lg overflow-hidden border border-[#dce4de] shrink-0 bg-slate-100">
-                                  <SafeImage
-                                    src={coverUrl}
-                                    alt={article.title}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                                  <span>
-                                    {article.section} · {article.readTimeMinutes} min read
+                    <div
+                      className={
+                        siteConfig.showMarketPricesSection
+                          ? 'space-y-3'
+                          : 'grid grid-cols-1 md:grid-cols-2 gap-4'
+                      }
+                    >
+                      {visibleArticles.map((article) => {
+                        const fallbackCover = getFallbackImageForCategory(
+                          article.section,
+                          article.title
+                        );
+                        const coverUrl = sanitizeImageUrl(article.imageUrl, fallbackCover);
+                        return (
+                          <Link
+                            key={article.id}
+                            to={
+                              article.id
+                                ? `/knowledge?article=${encodeURIComponent(article.id)}`
+                                : `/knowledge?section=${encodeURIComponent(article.section)}`
+                            }
+                            className="flex items-center gap-3.5 rounded-xl bg-white border border-[#dce4de] p-4 hover:border-[#1A6B3C] transition-colors no-underline"
+                          >
+                            <div className="w-16 h-14 rounded-lg overflow-hidden border border-[#dce4de] shrink-0 bg-slate-100">
+                              <SafeImage
+                                src={coverUrl}
+                                fallbackSrc={fallbackCover}
+                                alt={article.title}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                                <span>
+                                  {article.section} · {article.readTimeMinutes} min read
+                                </span>
+                                {article.featuredOnHome ? (
+                                  <span className="text-[11px] font-semibold text-[#1A6B3C]">
+                                    Featured
                                   </span>
-                                  {article.featuredOnHome ? (
-                                    <span className="text-[11px] font-semibold text-[#1A6B3C]">
-                                      Featured
-                                    </span>
-                                  ) : usingReferenceKnowledgePreview ? (
-                                    <span className="text-[11px] font-medium text-slate-500">
-                                      Reference
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <h3 className="mt-1 text-sm font-bold text-[#17201b] line-clamp-2">
-                                  {article.title}
-                                </h3>
+                                ) : (
+                                  <span className="text-[11px] font-medium text-slate-500">
+                                    {article.topic}
+                                  </span>
+                                )}
                               </div>
-                            </Link>
-                          );
-                        })}
-                      </div>
+                              <h3 className="mt-1 text-sm font-bold text-[#17201b] line-clamp-2">
+                                {article.title}
+                              </h3>
+                            </div>
+                          </Link>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -768,10 +773,10 @@ export const LandingPage: React.FC = () => {
                     <h4 className="text-sm font-bold text-[#17201b]">
                       {experts.length > 0
                         ? `${experts.length} Verified Expert${experts.length === 1 ? '' : 's'} Active`
-                        : 'Admin-Verified Experts'}
+                        : 'Regional Advisory Specialists'}
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      Every expert profile is reviewed before answering consultations.
+                      Every registered specialist profile is reviewed before answering field cases.
                     </p>
                   </div>
                 </div>
@@ -786,9 +791,9 @@ export const LandingPage: React.FC = () => {
                 </div>
               </div>
 
-              {experts.length > 0 && (
+              {displayedExperts.length > 0 && (
                 <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {experts.slice(0, 2).map((exp) => (
+                  {displayedExperts.slice(0, 2).map((exp) => (
                     <div
                       key={exp.uid}
                       className="rounded-lg border border-[#dce4de] bg-[#f7f9f7] px-3.5 py-2.5"

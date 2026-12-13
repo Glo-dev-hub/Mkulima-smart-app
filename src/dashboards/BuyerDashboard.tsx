@@ -16,15 +16,28 @@ import {
   closeEnquiry,
   listActiveAnnouncements,
   listBuyerEnquiries,
+  listPublicProducts,
   listUserNotifications,
   markNotificationRead,
   saveBuyerProfile,
   updateUserAccount,
 } from '../services/firestoreService';
-import { Announcement, Enquiry, KENYA_COUNTIES, NotificationItem } from '../types';
-import { formatFirestoreDate } from '../utils/formatters';
+import {
+  Announcement,
+  Enquiry,
+  KENYA_COUNTIES,
+  NotificationItem,
+  Product,
+} from '../types';
+import { formatFirestoreDate, formatKsh, sanitizeImageUrl } from '../utils/formatters';
 import { formatFriendlyError } from '../firebase/errors';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { SafeImage } from '../components/SafeImage';
+import { getFallbackImageForCategory } from '../utils/assets';
+import {
+  mergeWithBaselineAnnouncements,
+  mergeWithBaselineProducts,
+} from '../data/kenyanPresentationCatalog';
 
 export const BuyerDashboard: React.FC = () => {
   const { firebaseUser, userAccount, buyerProfile, refreshProfile, deleteAccount } = useAuth();
@@ -34,6 +47,7 @@ export const BuyerDashboard: React.FC = () => {
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [featuredProduce, setFeaturedProduce] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -56,11 +70,17 @@ export const BuyerDashboard: React.FC = () => {
         listBuyerEnquiries(firebaseUser.uid),
         listUserNotifications(firebaseUser.uid),
         listActiveAnnouncements(),
+        listPublicProducts(),
       ]);
-      const [enqRes, notifRes, annRes] = results;
+      const [enqRes, notifRes, annRes, prodRes] = results;
       setEnquiries(enqRes.status === 'fulfilled' ? enqRes.value : []);
       setNotifications(notifRes.status === 'fulfilled' ? notifRes.value : []);
-      setAnnouncements(annRes.status === 'fulfilled' ? annRes.value : []);
+      setAnnouncements(
+        mergeWithBaselineAnnouncements(annRes.status === 'fulfilled' ? annRes.value : [])
+      );
+      setFeaturedProduce(
+        mergeWithBaselineProducts(prodRes.status === 'fulfilled' ? prodRes.value : [])
+      );
       if (results.some((r) => r.status === 'rejected')) {
         setLoadError('Some dashboard data could not be loaded. Try refreshing.');
       }
@@ -206,13 +226,59 @@ export const BuyerDashboard: React.FC = () => {
             </div>
           </div>
 
+          {featuredProduce.length > 0 && (
+            <div className="rounded-xl bg-white border border-[#dce4de] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-[#17201b]">
+                  Available Produce Across Kenya
+                </h3>
+                <Link to="/marketplace" className="text-xs font-semibold text-[#1A6B3C]">
+                  View All Listings →
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {featuredProduce.slice(0, 3).map((item) => {
+                  const fallback = getFallbackImageForCategory(item.category, item.name);
+                  return (
+                    <Link
+                      key={item.id}
+                      to={`/marketplace/${item.id}`}
+                      state={{ product: item }}
+                      className="group rounded-lg border border-[#dce4de] overflow-hidden hover:border-[#1A6B3C] transition-colors flex flex-col"
+                    >
+                      <div className="aspect-[16/10] bg-slate-100 overflow-hidden">
+                        <SafeImage
+                          src={sanitizeImageUrl(item.imageUrls?.[0], fallback)}
+                          fallbackSrc={fallback}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-3.5">
+                        <div className="text-[11px] text-slate-500">
+                          {item.location}, {item.county}
+                        </div>
+                        <div className="mt-0.5 text-sm font-bold text-[#17201b] group-hover:text-[#1A6B3C] line-clamp-1">
+                          {item.name}
+                        </div>
+                        <div className="mt-1.5 font-mono-tabular text-xs font-bold text-[#0E3A26]">
+                          {formatKsh(item.priceKsh)} / {item.unit}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {announcements.length > 0 && (
             <div className="rounded-xl bg-white border border-[#dce4de] p-5">
-              <h3 className="text-sm font-bold text-[#17201b] mb-2">Announcements</h3>
+              <h3 className="text-sm font-bold text-[#17201b] mb-2">Platform Advisories</h3>
               {announcements.map((a) => (
-                <div key={a.id} className="border-t border-slate-100 pt-2 first:border-t-0">
+                <div key={a.id} className="border-t border-slate-100 pt-2.5 mt-2.5 first:border-t-0 first:pt-0 first:mt-0">
                   <div className="text-xs font-bold text-[#0E3A26]">{a.title}</div>
-                  <p className="text-xs text-slate-600">{a.message}</p>
+                  <p className="text-xs text-slate-600 mt-0.5">{a.message}</p>
                 </div>
               ))}
             </div>

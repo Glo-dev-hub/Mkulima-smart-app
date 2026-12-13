@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Award,
@@ -40,6 +41,7 @@ import {
 } from '../services/supabaseMediaService';
 import { ImageUploader } from '../components/ImageUploader';
 import { SafeImage } from '../components/SafeImage';
+import { KENYAN_AGRI_REFERENCE_GUIDES } from '../data/kenyanAgriGuides';
 
 export const ExpertDashboard: React.FC = () => {
   const { firebaseUser, expertProfile, isVerifiedExpert, refreshProfile } = useAuth();
@@ -422,8 +424,36 @@ export const ExpertDashboard: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="rounded-xl bg-white border border-[#dce4de] p-10 text-center text-sm text-slate-500">
-                Select a consultation on the left to review details and respond.
+              <div className="space-y-4">
+                <div className="rounded-xl bg-white border border-[#dce4de] p-8 text-center text-sm text-slate-500">
+                  Select a farmer consultation on the left to review attached field photos and post recommendations.
+                </div>
+                <div className="rounded-xl bg-white border border-[#dce4de] p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-[#17201b]">
+                      Field Diagnostic Reference Library
+                    </h3>
+                    <Link to="/knowledge" className="text-xs font-semibold text-[#1A6B3C]">
+                      Open Knowledge Centre →
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {KENYAN_AGRI_REFERENCE_GUIDES.slice(0, 4).map((g) => (
+                      <Link
+                        key={g.id}
+                        to={`/knowledge?article=${encodeURIComponent(g.id)}`}
+                        className="rounded-lg border border-[#dce4de] p-3 hover:border-[#1A6B3C] transition-colors"
+                      >
+                        <div className="text-[11px] font-medium text-[#1A6B3C]">
+                          {g.section} · {g.topic}
+                        </div>
+                        <div className="text-xs font-bold text-[#17201b] mt-0.5 line-clamp-2">
+                          {g.title}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>

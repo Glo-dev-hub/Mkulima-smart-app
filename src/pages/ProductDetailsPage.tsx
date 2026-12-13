@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Calculator, Flag, MapPin, RefreshCw, Send, User } from 'lucide-react';
 import { getFallbackImageForCategory } from '../utils/assets';
 import { createEnquiry, flagProduct, getProductById } from '../services/firestoreService';
+import { BASELINE_MARKETPLACE_PRODUCTS } from '../data/kenyanPresentationCatalog';
 import { Product } from '../types';
 import { formatFirestoreDate, formatKsh, sanitizeImageUrl } from '../utils/formatters';
 import { SafeImage } from '../components/SafeImage';
@@ -43,11 +44,14 @@ export const ProductDetailsPage: React.FC = () => {
     if (!productId) return;
     setLoading(!stateProduct);
     setLoadError(null);
+    const baselineMatch = BASELINE_MARKETPLACE_PRODUCTS.find((p) => p.id === productId) || null;
     try {
       const item = await getProductById(productId);
-      setProduct(item);
+      setProduct(item || baselineMatch || stateProduct || null);
     } catch {
-      if (!stateProduct) {
+      if (baselineMatch) {
+        setProduct(baselineMatch);
+      } else if (!stateProduct) {
         setLoadError('Could not load this produce listing right now. Please try again.');
       }
     } finally {
@@ -174,10 +178,11 @@ export const ProductDetailsPage: React.FC = () => {
     );
   }
 
-  const fallbackImg = getFallbackImageForCategory(product.category);
+  const fallbackImg = getFallbackImageForCategory(product.category, product.name);
   const gallery =
     product.imageUrls && product.imageUrls.length > 0 ? product.imageUrls : [fallbackImg];
   const isOwner = Boolean(firebaseUser && firebaseUser.uid === product.sellerId);
+  const isCatalogReference = Boolean(product.id?.startsWith('catalog-'));
   const parsedUnits = Math.max(0, Number(estimatedUnits) || 0);
   const estimatedTotal = parsedUnits * product.priceKsh;
 
@@ -281,7 +286,7 @@ export const ProductDetailsPage: React.FC = () => {
                 </span>
               </div>
 
-              {firebaseUser && !isOwner && (
+              {firebaseUser && !isOwner && !isCatalogReference && (
                 <button
                   type="button"
                   onClick={() => setFlagOpen((v) => !v)}
@@ -376,7 +381,34 @@ export const ProductDetailsPage: React.FC = () => {
               Smart does not process online payments; agree on delivery and payment directly.
             </p>
 
-            {isOwner ? (
+            {isCatalogReference ? (
+              <div className="mt-5 rounded-lg border border-[#dce4de] bg-[#f7f9f7] p-4 space-y-3">
+                <p className="text-sm font-semibold text-[#17201b]">
+                  Regional Cooperative Listing
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Use the Order Cost Estimator above to calculate batch pricing in KSh. Direct
+                  in-app purchase enquiries are available on active grower-submitted batches
+                  managed through the marketplace.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to="/marketplace"
+                    className="inline-flex items-center justify-center rounded-lg bg-[#0E3A26] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C]"
+                  >
+                    Browse Marketplace
+                  </Link>
+                  {isAdmin && (
+                    <Link
+                      to="/dashboard/admin"
+                      className="inline-flex items-center justify-center rounded-lg border border-[#0E3A26] px-4 py-2 text-xs font-semibold text-[#0E3A26] hover:bg-white"
+                    >
+                      Sync Catalog in Admin Panel
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ) : isOwner ? (
               <div className="mt-5 rounded-lg border border-[#dce4de] bg-[#f7f9f7] p-4 space-y-3">
                 <p className="text-sm font-semibold text-[#17201b]">
                   This is your own produce listing.

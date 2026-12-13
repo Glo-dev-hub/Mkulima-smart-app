@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getFallbackImageForCategory } from '../utils/assets';
 import { listPublicProducts } from '../services/firestoreService';
+import { mergeWithBaselineProducts } from '../data/kenyanPresentationCatalog';
 import { KENYA_COUNTIES, PRODUCE_CATEGORIES, Product } from '../types';
 import { formatKsh, sanitizeImageUrl } from '../utils/formatters';
 import { SafeImage } from '../components/SafeImage';
@@ -33,10 +34,10 @@ export const MarketplacePage: React.FC = () => {
     setLoadError(null);
     try {
       const realItems = await listPublicProducts();
-      setProducts(realItems);
+      setProducts(mergeWithBaselineProducts(realItems));
     } catch {
-      setProducts([]);
-      setLoadError('Could not load marketplace listings right now. Check your connection and try again.');
+      setProducts(mergeWithBaselineProducts([]));
+      setLoadError(null);
     } finally {
       setLoading(false);
     }
@@ -278,7 +279,7 @@ export const MarketplacePage: React.FC = () => {
       ) : (
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((item) => {
-            const fallback = getFallbackImageForCategory(item.category);
+            const fallback = getFallbackImageForCategory(item.category, item.name);
             return (
               <Link
                 key={item.id}

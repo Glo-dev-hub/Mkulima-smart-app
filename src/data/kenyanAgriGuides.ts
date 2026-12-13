@@ -5,6 +5,7 @@ export interface ReferenceAgriGuide extends Article {
   id: string;
   isReferenceGuide: true;
   audienceLabel: string;
+  publishedDate: string;
   keyTakeaways: string[];
 }
 
@@ -13,15 +14,17 @@ export const KENYAN_AGRI_REFERENCE_GUIDES: ReferenceAgriGuide[] = [
     id: 'ref-kenya-maize-production',
     isReferenceGuide: true,
     audienceLabel: 'Farmers & Agriculture Students',
+    publishedDate: '2026-02-18',
     title: 'Kenyan Maize Agronomy: Spacing, Basal Nutrition & Top Dressing',
     section: 'Crop Production',
     topic: 'Maize & Cereals',
     summary:
       'Step-by-step planting guide covering highland and mid-altitude spacing, phosphorus placement, top dressing at V6 stage, and timely weeding.',
     imageUrl: GENERATED_IMAGES.productMaizeHarvest,
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
     published: true,
+    featuredOnHome: true,
     readTimeMinutes: 5,
     keyTakeaways: [
       'Space maize at 75 cm between rows by 30 cm within rows (1 seed/hole) for approx. 44,444 plants/ha.',
@@ -51,16 +54,18 @@ Keep fields weed-free during the first 3–5 weeks after emergence. Intercroppin
   {
     id: 'ref-kenya-planting-calendar',
     isReferenceGuide: true,
-    audienceLabel: 'Farmers, Students & Info Seekers',
+    audienceLabel: 'Farmers, Students & Planners',
+    publishedDate: '2026-02-12',
     title: 'Kenyan Seasonal Planting Calendar: Long Rains (MAM) & Short Rains (OND)',
     section: 'Crop Production',
-    topic: 'Seasonal Planning',
+    topic: 'Planting Calendar',
     summary:
-      'Understand Kenya’s bimodal rainfall pattern (March–May and October–December) to plan land preparation, nursery establishment, and crop rotation.',
+      'Plan land preparation, nursery establishment, and crop rotation around Kenya’s March–May and October–December rainfall seasons.',
     imageUrl: GENERATED_IMAGES.heroKenyaFarm,
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
     published: true,
+    featuredOnHome: true,
     readTimeMinutes: 4,
     keyTakeaways: [
       'Prepare land and procure inputs in January–February (before MAM) and August–September (before OND).',
@@ -87,15 +92,17 @@ With drip irrigation and raised nurseries, tomatoes, spinach, sukuma wiki, red o
     id: 'ref-tomato-nursery-blight',
     isReferenceGuide: true,
     audienceLabel: 'Horticulture Farmers & Students',
+    publishedDate: '2026-02-08',
     title: 'Tomato Production: Raised Nurseries, Staking & Blight Prevention',
     section: 'Pests and Diseases',
     topic: 'Tomatoes & Horticulture',
     summary:
       'Reduce seedling damping-off and manage Early/Late Blight during wet seasons using airflow pruning, drip irrigation, and timely scouting.',
-    imageUrl: GENERATED_IMAGES.aboutFarmerHarvest,
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    imageUrl: GENERATED_IMAGES.productTomatoesOnions,
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
     published: true,
+    featuredOnHome: true,
     readTimeMinutes: 5,
     keyTakeaways: [
       'Raise tomato seedlings in cocopeat trays or solarized raised beds for 3–4 weeks before transplanting.',
@@ -113,21 +120,22 @@ With drip irrigation and raised nurseries, tomatoes, spinach, sukuma wiki, red o
 Nursery & Transplanting
 Sow seed thinly in raised, well-drained nursery beds or seedling trays shaded lightly from midday heat. Harden seedlings 5–7 days before transplanting at 4–5 true leaves. Transplant late in the afternoon into moist holes enriched with well-rotted manure.
 
-Treating Bacterial Wilt vs Fungal Blight
+Distinguishing Bacterial Wilt from Fungal Blight
 Unlike fungal blights, Bacterial Wilt causes rapid whole-plant wilting while leaves remain green. Cut a wilted stem cleanly and suspend it in a clear glass of clean water: milky white bacterial ooze streaming downward confirms Bacterial Wilt. Pull affected plants out immediately with surrounding soil, do not replant Solanaceae in that spot for 3+ seasons, and clean tools with diluted bleach.`,
   },
   {
     id: 'ref-fall-armyworm-ipm',
     isReferenceGuide: true,
     audienceLabel: 'Farmers & Extension Learners',
+    publishedDate: '2026-02-02',
     title: 'Integrated Pest Management (IPM) for Fall Armyworm in Maize',
     section: 'Pests and Diseases',
     topic: 'Fall Armyworm',
     summary:
       'Early identification of Fall Armyworm larvae vs stemborers, Push-Pull companion cropping, biological controls, and safe spray timing.',
     imageUrl: GENERATED_IMAGES.expertAgronomistField,
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
     published: true,
     readTimeMinutes: 4,
     keyTakeaways: [
@@ -150,17 +158,81 @@ Biological & Cultural Management
 Avoiding broad-spectrum pyrethroid overuse preserves beneficial wasps and beetles that parasitize armyworm eggs. On smallholder farms, intercropping maize with Desmodium (which repels egg-laying moths and suppresses Striga weed) surrounded by Brachiaria or Napier grass (which traps moths) provides durable season-long protection.`,
   },
   {
+    id: 'ref-drip-irrigation-horticulture',
+    isReferenceGuide: true,
+    audienceLabel: 'Irrigated Farmers & Students',
+    publishedDate: '2026-01-29',
+    title: 'Drip Irrigation & Water Conservation for Vegetables and Onions',
+    section: 'Soil and Farm Management',
+    topic: 'Irrigation & Water',
+    summary:
+      'Design an eighth-acre gravity drip kit, schedule morning watering, and pair organic mulch to cut evaporation losses by over 40%.',
+    imageUrl: GENERATED_IMAGES.productKaleCabbage,
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
+    published: true,
+    featuredOnHome: true,
+    readTimeMinutes: 4,
+    keyTakeaways: [
+      'Elevate a 1,000 L tank at least 1.5 metres high to maintain steady gravity emitter pressure.',
+      'Place screen filters at the tank outlet and flush drip line ends every two weeks to prevent clogging.',
+      'Irrigate in early morning and mulch beds with dry grass to prevent midday soil crusting.',
+    ],
+    content: `Water-efficient drip irrigation enables smallholder farmers in Machakos, Kajiado, Laikipia, Garissa, and Kirinyaga to harvest onions, kale, cabbages, and tomatoes year-round.
+
+1. Gravity Kit Layout
+Raise a 500–1,000 litre water tank on a 1.5 m timber or masonry stand above raised 1-metre-wide beds. Run mainline HDPE pipe with a screen or disc filter, shut-off valves per zone, and 16 mm drip tapes spaced 30–45 cm apart depending on crop spacing.
+
+2. Scheduling Without Overwatering
+Vegetables need consistent root-zone moisture rather than heavy flooding. Squeeze soil 10 cm below the surface: if it forms a loose ball that crumbles gently, moisture is adequate; dry dusty soil signals irrigation is due, while dripping mud indicates excess water that starves roots of oxygen.
+
+3. Mulching & Fertigation
+Covering bed surfaces with clean dry grass mulch keeps soil cool and cuts evaporation. Water-soluble fertilizers can be injected safely through clean filtered tanks when feeding onions or capsicum, followed by plain water flushing for 10 minutes.`,
+  },
+  {
+    id: 'ref-potato-seed-harvest',
+    isReferenceGuide: true,
+    audienceLabel: 'Highland Farmers & Traders',
+    publishedDate: '2026-01-24',
+    title: 'Irish Potato Farming: Clean Seed, Ridging, Dehaulming & Curing',
+    section: 'Crop Production',
+    topic: 'Potatoes & Tubers',
+    summary:
+      'Boost marketable tuber size and storage life in Nyandarua, Nakuru, Elgeyo-Marakwet, and Meru by hilling early and curing skins before bagging.',
+    imageUrl: GENERATED_IMAGES.productPotatoesCarrots,
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
+    published: true,
+    readTimeMinutes: 5,
+    keyTakeaways: [
+      'Always plant certified sprouting tubers (35–45 mm diameter) rather than leftover table potatoes.',
+      'Hill (earth up) soil firmly at 15–20 cm height and again before flowering to stop greening.',
+      'Cut tops (dehaulm) 10–14 days before digging so tuber skins toughen against bruising and rot.',
+    ],
+    content: `Poor seed recycling and rough harvesting cause heavy post-harvest bruising and bacterial wilt in Kenyan potato belts.
+
+1. Seed Selection & Sprouting
+Source certified seed (e.g. Shangi, Unica, or Dutch Robjyn) from KALRO or registered seed multipliers. Pre-sprout tubers in diffused indirect light so short, sturdy green sprouts develop before planting.
+
+2. Ridging & Nutrition
+Plant tubers 75 cm between ridges and 30 cm along the ridge. Incorporate well-rotted manure and phosphate fertilizer at planting, then earth up twice as plants grow so developing stolons remain shaded from sunlight (preventing toxic greening) and potato tuber moth entry.
+
+3. Dehaulming & Curing
+When foliage naturally yellows or reaches full maturity, cut stems cleanly 10–14 days prior to harvest. This thickens the periderm skin, reduces skinning during digging, and cuts storage rot. Grade tubers by size in clean shaded sheds and pack into standard breathable 50 kg bags.`,
+  },
+  {
     id: 'ref-hass-avocado-orchard',
     isReferenceGuide: true,
     audienceLabel: 'Orchard Farmers & Exporters',
+    publishedDate: '2026-01-19',
     title: 'Hass Avocado Orchard Establishment, Nutrition & Export Maturity',
     section: 'Crop Production',
     topic: 'Fruit Orchards',
     summary:
       'Site drainage, grafted seedling spacing, pollination with Fuerte, and harvesting dry-matter standards for Murang’a, Nyeri, Kisii, and Nakuru.',
     imageUrl: GENERATED_IMAGES.productHassAvocados,
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Agronomy Desk',
     published: true,
     readTimeMinutes: 5,
     keyTakeaways: [
@@ -176,24 +248,22 @@ Avocado roots are highly sensitive to Phytophthora root rot in standing water. S
 2. Pollination & Bee Conservation
 Hass (Type A flower) sets significantly heavier crops when interplanted with Fuerte (Type B flower) at roughly a 1:8 to 1:10 ratio, supported by honeybee activity during flowering.
 
-3. Canopy Mulching & Pruning
-Keep a wide organic mulch ring 15 cm away from the trunk to protect shallow feeder roots without rotting the collar. Prune low branches touching the soil and dead wood after harvest. Avoid chemical sprays during bloom to protect pollinators.
-
-4. Harvest Quality & Export Compliance
+3. Harvest Quality & Export Compliance
 Harvest using clean secateurs leaving a short 5–10 mm stem button rather than pulling or shaking fruit off branches. Handle fruits in padded crates out of direct sun.`,
   },
   {
     id: 'ref-dairy-nutrition-mastitis',
     isReferenceGuide: true,
     audienceLabel: 'Dairy Farmers & Vet Students',
+    publishedDate: '2026-01-14',
     title: 'Zero-Grazing Dairy Nutrition, Clean Milking & Mastitis Control',
     section: 'Livestock Management',
     topic: 'Dairy Cattle',
     summary:
       'Maximize daily milk output and butterfat while protecting udder health through balanced roughage, mineral supplementation, and strip-cup hygiene.',
     imageUrl: GENERATED_IMAGES.productDairyMilk,
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Livestock Desk',
     published: true,
     readTimeMinutes: 5,
     keyTakeaways: [
@@ -225,13 +295,15 @@ Follow the standard 6-step milking routine:
     id: 'ref-poultry-biosecurity',
     isReferenceGuide: true,
     audienceLabel: 'Poultry Farmers & Learners',
+    publishedDate: '2026-01-09',
     title: 'Kienyeji & Commercial Poultry: Vaccination & Coop Biosecurity',
     section: 'Livestock Management',
-    topic: 'Poultry Management',
+    topic: 'Poultry & Eggs',
     summary:
       'Essential housing ventilation, deep-litter moisture control, vaccination timing against Newcastle & Gumboro, and farm biosecurity.',
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    imageUrl: GENERATED_IMAGES.productEggsPoultry,
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Livestock Desk',
     published: true,
     readTimeMinutes: 4,
     keyTakeaways: [
@@ -260,13 +332,15 @@ Restrict visitors inside coops, maintain a refreshed disinfectant footbath at ev
     id: 'ref-soil-ph-liming',
     isReferenceGuide: true,
     audienceLabel: 'Farmers, Students & Soil Seekers',
+    publishedDate: '2026-01-04',
     title: 'Managing Soil Acidity, Organic Matter & Post-Harvest Grain Safety',
     section: 'Soil and Farm Management',
     topic: 'Soil Fertility & Storage',
     summary:
       'Understand why acidic soils lock up phosphorus fertilizers, how to apply agricultural lime, and how to prevent aflatoxin in stored maize and beans.',
-    authorId: 'reference-library',
-    authorName: 'Mkulima Smart Agronomy Reference',
+    imageUrl: GENERATED_IMAGES.productBeansPulses,
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Soil & Storage Desk',
     published: true,
     readTimeMinutes: 5,
     keyTakeaways: [
@@ -286,5 +360,36 @@ Action Steps:
 
 2. Post-Harvest Storage & Aflatoxin Prevention
 Never dry harvested maize or groundnuts directly on bare soil where Aspergillus fungi live. Dry cobs or shelled grain on clean raised racks or tarpaulins until grain moisture reaches 13% or below (salt-jar test or grain moisture meter). Store clean, sorted grain in airtight hermetic bags (e.g. triple-layer PICS bags) raised on wooden pallets off damp concrete floors—eliminating weevils and larger grain borers without dusty chemical storage insecticides.`,
+  },
+  {
+    id: 'ref-market-grading-selling',
+    isReferenceGuide: true,
+    audienceLabel: 'Farmers, Aggregators & Buyers',
+    publishedDate: '2025-12-28',
+    title: 'Post-Harvest Grading, Packaging & Collective Market Selling in Kenya',
+    section: 'Soil and Farm Management',
+    topic: 'Market Access & Grading',
+    summary:
+      'Sort tomatoes, avocados, bananas, and dry grains into consistent grades, pack in ventilated crates, and aggregate volumes for better prices.',
+    imageUrl: GENERATED_IMAGES.productBananasHarvest,
+    authorId: 'agronomy-desk',
+    authorName: 'Mkulima Smart Market Desk',
+    published: true,
+    readTimeMinutes: 4,
+    keyTakeaways: [
+      'Sorting out bruised or undersized units before bagging raises Grade 1 buyer offers immediately.',
+      'Use rigid ventilated crates instead of overpacked sacks for tomatoes, avocados, and mangoes.',
+      'Compare prices across at least two regional county markets before accepting farm-gate quotes.',
+    ],
+    content: `Strong harvests lose value when mixed grades, heat exposure, or crushed packaging force deep discounts at wholesale markets.
+
+1. Clean Grading & Standard Units
+Separate Grade 1 uniform produce from bruised or irregular units instead of mixing everything into one bag. Buyers in Wakulima, Kongowea, Kibuye, and Nakuru Top Market pay higher consistent unit prices when weights and moisture levels match what was agreed.
+
+2. Crate Handling vs Sacks
+Overfilling woven sacks crushes bottom-layer tomatoes and bruises bananas during transport on rural feeder roads. Pack ripe produce in clean shaded plastic crates lined neatly, keep harvested milk and vegetables out of midday heat, and move dry grains only after drying below 13.5% moisture.
+
+3. Collective Aggregation & Market Timing
+Smallholder neighbours growing the same variety (e.g., Kirinyaga tomatoes, Mwea Pishori rice, or Makueni green grams) can pool harvests to meet 1-tonne or 5-tonne buyer lot sizes—reducing per-kilogram transport costs and unlocking direct institutional or wholesale buyers.`,
   },
 ];

@@ -10,6 +10,7 @@ import {
   Megaphone,
   Package,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ import {
 } from '../../types';
 import { PRESET_PRODUCE_IMAGES } from '../../utils/assets';
 import { formatFriendlyError } from '../../firebase/errors';
+import { seedPresentationCatalogToFirestore } from '../../services/presentationSeedService';
 
 interface FrontendPublisherTabProps {
   siteConfig: SiteFrontendConfig;
@@ -126,10 +128,38 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
   // Frontend Display Settings state
   const [configForm, setConfigForm] = useState<SiteFrontendConfig>(siteConfig);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [seedingCatalog, setSeedingCatalog] = useState(false);
 
   useEffect(() => {
     setConfigForm(siteConfig);
   }, [siteConfig]);
+
+  const handlePopulateCatalog = async () => {
+    if (!firebaseUser) return;
+    setSeedingCatalog(true);
+    try {
+      const res = await seedPresentationCatalogToFirestore(
+        firebaseUser.uid,
+        userAccount?.fullName || firebaseUser.displayName || 'Mkulima Smart Admin'
+      );
+      const total =
+        res.productsAdded + res.pricesAdded + res.articlesAdded + res.announcementsAdded;
+      if (total === 0) {
+        showToast('info', 'Kenyan catalog is already up to date in Firestore');
+      } else {
+        showToast(
+          'success',
+          'Kenyan catalog populated',
+          `Added ${res.productsAdded} listings, ${res.pricesAdded} prices, ${res.articlesAdded} guides, ${res.announcementsAdded} notices.`
+        );
+      }
+      await onRefresh();
+    } catch (err) {
+      showToast('error', 'Catalog population failed', formatFriendlyError(err));
+    } finally {
+      setSeedingCatalog(false);
+    }
+  };
 
   const handleQuickPost = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -331,8 +361,8 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
         showKnowledgeSection: configForm.showKnowledgeSection,
         showExpertsSection: configForm.showExpertsSection,
         showConsultationCta: configForm.showConsultationCta,
-        maxMarketplaceItems: Math.min(12, Math.max(1, Number(configForm.maxMarketplaceItems) || 3)),
-        maxPriceItems: Math.min(12, Math.max(1, Number(configForm.maxPriceItems) || 5)),
+        maxMarketplaceItems: Math.min(12, Math.max(1, Number(configForm.maxMarketplaceItems) || 6)),
+        maxPriceItems: Math.min(12, Math.max(1, Number(configForm.maxPriceItems) || 6)),
         maxKnowledgeItems: Math.min(12, Math.max(1, Number(configForm.maxKnowledgeItems) || 4)),
       });
       showToast('success', 'Frontend layout & display settings saved');
@@ -368,13 +398,24 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
             appear on the public frontend.
           </p>
         </div>
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 rounded-lg border border-[#0E3A26] bg-white px-4 py-2 text-xs font-semibold text-[#0E3A26] hover:bg-[#e9f2ec]"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          Open Public Frontend
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={seedingCatalog}
+            onClick={() => void handlePopulateCatalog()}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#0E3A26] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1A6B3C] disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${seedingCatalog ? 'animate-spin' : ''}`} />
+            {seedingCatalog ? 'Syncing Catalog...' : 'Sync Kenyan Catalog'}
+          </button>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#0E3A26] bg-white px-4 py-2 text-xs font-semibold text-[#0E3A26] hover:bg-[#e9f2ec]"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Open Public Frontend
+          </Link>
+        </div>
       </div>
 
       {/* Live Frontend Inventory Summary */}
@@ -730,13 +771,13 @@ export const FrontendPublisherTab: React.FC<FrontendPublisherTabProps> = ({
                   />
                   Mark as Verified Official Price
                 </label>
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-amber-800 mt-4">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 mt-4">
                   <input
                     type="checkbox"
                     checked={mpIsDemo}
                     onChange={(e) => setMpIsDemo(e.target.checked)}
                   />
-                  Label as Sample / Demo Data
+                  Mark as Indicative Benchmark
                 </label>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E3A26] mt-4">
                   <input

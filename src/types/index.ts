@@ -344,8 +344,8 @@ export const DEFAULT_SITE_FRONTEND_CONFIG: SiteFrontendConfig = {
   showKnowledgeSection: true,
   showExpertsSection: true,
   showConsultationCta: true,
-  maxMarketplaceItems: 3,
-  maxPriceItems: 5,
+  maxMarketplaceItems: 6,
+  maxPriceItems: 6,
   maxKnowledgeItems: 4,
 };
 

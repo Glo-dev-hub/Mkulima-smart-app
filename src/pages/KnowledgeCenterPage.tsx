@@ -23,6 +23,7 @@ import { useToast } from '../context/ToastContext';
 import { formatFriendlyError } from '../firebase/errors';
 import { SafeImage } from '../components/SafeImage';
 import { sanitizeImageUrl } from '../utils/formatters';
+import { getFallbackImageForCategory } from '../utils/assets';
 
 const OFFLINE_GUIDES_CACHE_KEY = 'mkulima_smart_cached_articles_v1';
 const LOCAL_REF_BOOKMARKS_KEY = 'mkulima_smart_local_bookmarks_v1';
@@ -266,9 +267,9 @@ export const KnowledgeCenterPage: React.FC = () => {
             className="rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#1A6B3C] focus:outline-none"
           >
             <option value="all">All Guides ({allGuides.length})</option>
-            <option value="published">Admin Published ({publishedArticles.length})</option>
+            <option value="published">Platform Published ({publishedArticles.length})</option>
             <option value="reference">
-              Agronomy Reference ({KENYAN_AGRI_REFERENCE_GUIDES.length})
+              Agronomy Library ({KENYAN_AGRI_REFERENCE_GUIDES.length})
             </option>
           </select>
 
@@ -329,7 +330,7 @@ export const KnowledgeCenterPage: React.FC = () => {
           <h3 className="text-base font-bold text-[#17201b]">No matching agricultural guides</h3>
           <p className="mt-1 text-sm text-slate-600">
             {sourceFilter === 'published' && publishedArticles.length === 0
-              ? 'No admin-authored articles have been published yet. Switch to All Guides or Reference Library to read the Kenyan agronomy manuals.'
+              ? 'No custom articles have been added yet. Switch to All Guides or Agronomy Library to browse all manuals.'
               : 'Adjust your search keywords, topic tab, or source filter.'}
           </p>
           <button
@@ -345,7 +346,8 @@ export const KnowledgeCenterPage: React.FC = () => {
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((article) => {
             const isBookmarked = Boolean(article.id && bookmarkedIds.has(article.id));
-            const coverUrl = sanitizeImageUrl(article.imageUrl, '');
+            const fallbackCover = getFallbackImageForCategory(article.section, article.title);
+            const coverUrl = sanitizeImageUrl(article.imageUrl, fallbackCover);
             const refFlag = isReferenceGuide(article);
             return (
               <article
@@ -353,15 +355,14 @@ export const KnowledgeCenterPage: React.FC = () => {
                 className="rounded-xl bg-white border border-[#dce4de] overflow-hidden flex flex-col justify-between hover:border-[#1A6B3C] transition-colors"
               >
                 <div>
-                  {coverUrl && (
-                    <div className="aspect-[16/9] bg-slate-100 overflow-hidden border-b border-[#dce4de]">
-                      <SafeImage
-                        src={coverUrl}
-                        alt={article.title}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  )}
+                  <div className="aspect-[16/9] bg-slate-100 overflow-hidden border-b border-[#dce4de]">
+                    <SafeImage
+                      src={coverUrl}
+                      fallbackSrc={fallbackCover}
+                      alt={article.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
                   <div className="p-5 pb-0">
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                       <span className="truncate">
@@ -383,7 +384,7 @@ export const KnowledgeCenterPage: React.FC = () => {
                     </div>
 
                     <div className="mt-1.5 text-[11px] font-medium text-[#1A6B3C]">
-                      {refFlag ? `Reference Library · ${article.audienceLabel}` : 'Published Guide'}
+                      {refFlag ? `${article.audienceLabel} · ${article.publishedDate}` : 'Agronomy Guide'}
                     </div>
 
                     <h2 className="mt-1 text-lg font-bold text-[#17201b] leading-snug">
@@ -447,15 +448,17 @@ export const KnowledgeCenterPage: React.FC = () => {
                 </p>
               </div>
 
-              {sanitizeImageUrl(activeArticle.imageUrl, '') && (
-                <div className="aspect-[16/9] max-h-72 rounded-xl overflow-hidden border border-[#dce4de] bg-slate-100">
-                  <SafeImage
-                    src={sanitizeImageUrl(activeArticle.imageUrl, '')}
-                    alt={activeArticle.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
+              <div className="aspect-[16/9] max-h-72 rounded-xl overflow-hidden border border-[#dce4de] bg-slate-100">
+                <SafeImage
+                  src={sanitizeImageUrl(
+                    activeArticle.imageUrl,
+                    getFallbackImageForCategory(activeArticle.section, activeArticle.title)
+                  )}
+                  fallbackSrc={getFallbackImageForCategory(activeArticle.section, activeArticle.title)}
+                  alt={activeArticle.title}
+                  className="w-full h-full object-cover"
+                />
+              </div>
 
               <p className="text-sm font-medium text-slate-700 bg-[#f7f9f7] rounded-lg p-4 border border-[#dce4de]">
                 {activeArticle.summary}
