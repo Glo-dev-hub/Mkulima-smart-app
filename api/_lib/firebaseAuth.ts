@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { HttpError } from './http';
-import type { ApiRequest } from './http';
-import type { OwnerRole } from './supabaseAdmin';
+import { HttpError } from './http.js';
+import type { ApiRequest } from './http.js';
+import type { OwnerRole } from './supabaseAdmin.js';
 
 const FIREBASE_JWKS = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')

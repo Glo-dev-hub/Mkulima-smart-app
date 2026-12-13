@@ -1,6 +1,6 @@
-import { verifyCallerContext } from '../_lib/firebaseAuth';
-import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http';
-import { MediaAssetRow, PUBLIC_MEDIA_BUCKET, getSupabaseAdmin } from '../_lib/supabaseAdmin';
+import { verifyCallerContext } from '../_lib/firebaseAuth.js';
+import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http.js';
+import { MediaAssetRow, PUBLIC_MEDIA_BUCKET, getSupabaseAdmin } from '../_lib/supabaseAdmin.js';
 
 export interface MediaAuditLogRow {
   id?: string | number;

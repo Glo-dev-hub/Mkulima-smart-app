@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { HttpError } from './http';
+import { HttpError } from './http.js';
 
 export type MediaCategory = 'product' | 'profile' | 'article' | 'consultation';
 export type EntityType = 'product' | 'user_profile' | 'article' | 'consultation';

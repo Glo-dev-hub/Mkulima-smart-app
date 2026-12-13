@@ -1,10 +1,10 @@
-import { fetchFirestoreDocument, verifyCallerContext } from '../_lib/firebaseAuth';
-import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http';
+import { fetchFirestoreDocument, verifyCallerContext } from '../_lib/firebaseAuth.js';
+import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http.js';
 import {
   PRIVATE_MEDIA_BUCKET,
   extractStorageLocationFromUrl,
   getSupabaseAdmin,
-} from '../_lib/supabaseAdmin';
+} from '../_lib/supabaseAdmin.js';
 
 const SIGNED_READ_EXPIRY_SECONDS = 300; // 5 minutes
 

@@ -1,5 +1,5 @@
-import { verifyCallerContext } from '../_lib/firebaseAuth';
-import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http';
+import { verifyCallerContext } from '../_lib/firebaseAuth.js';
+import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http.js';
 import {
   MediaAssetRow,
   MediaCategory,
@@ -8,7 +8,7 @@ import {
   getSupabaseAdmin,
   isValidEntityType,
   recordMediaAuditLog,
-} from '../_lib/supabaseAdmin';
+} from '../_lib/supabaseAdmin.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

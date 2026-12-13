@@ -106,18 +106,27 @@ async function postAuthorizedJson<TResponse>(
     body: JSON.stringify(payload),
   });
 
+  const rawText = await response.text().catch(() => '');
   let parsed: { error?: string } & Record<string, unknown> = {};
-  try {
-    parsed = (await response.json()) as { error?: string } & Record<string, unknown>;
-  } catch {
-    parsed = {};
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as { error?: string } & Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
   }
 
   if (!response.ok) {
+    const jsonErr = typeof parsed.error === 'string' && parsed.error.trim() ? parsed.error.trim() : '';
+    const plainTextSnippet =
+      !jsonErr && rawText && !rawText.trim().startsWith('<')
+        ? rawText.trim().replace(/\s+/g, ' ').slice(0, 180)
+        : '';
     throw new Error(
-      typeof parsed.error === 'string' && parsed.error.trim()
-        ? parsed.error
-        : `Media request failed (HTTP ${response.status}).`
+      jsonErr ||
+        (plainTextSnippet
+          ? `Media request failed (HTTP ${response.status}): ${plainTextSnippet}`
+          : `Media request failed (HTTP ${response.status}).`)
     );
   }
 

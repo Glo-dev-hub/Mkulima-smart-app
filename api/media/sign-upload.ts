@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { verifyCallerContext } from '../_lib/firebaseAuth';
-import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http';
+import { verifyCallerContext } from '../_lib/firebaseAuth.js';
+import { ApiRequest, ApiResponse, HttpError, handlePreflight, handleRouteError, readJsonBody, sendJson } from '../_lib/http.js';
 import {
   MAX_IMAGE_SIZE_BYTES,
   MEDIA_CATEGORY_CONFIG,
@@ -13,7 +13,7 @@ import {
   recordMediaAuditLog,
   sanitizeFilename,
   sanitizeSafeSegment,
-} from '../_lib/supabaseAdmin';
+} from '../_lib/supabaseAdmin.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (handlePreflight(req, res, ['POST'])) return;
